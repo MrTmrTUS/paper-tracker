@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản lý đăng bài báo</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f5bd3'/%3E%3Cpath d='M9 8h10l4 4v12H9z' fill='white'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <h1>Bài báo của tôi</h1>
+        <p class="muted small" id="storageNote">Đang tải…</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="btn ghost" id="btnExport" title="Tải bản sao lưu toàn bộ dữ liệu (JSON)">Sao lưu</button>
+      <label class="btn ghost" title="Khôi phục từ tệp sao lưu JSON">
+        Khôi phục<input type="file" id="fileImport" accept="application/json,.json" hidden>
+      </label>
+      <button class="btn ghost" id="btnCsv" title="Xuất danh sách đang xem ra Excel (CSV)">Xuất Excel</button>
+      <button class="btn primary" id="btnAdd">+ Thêm bài</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="monthbar">
+      <div class="month-nav">
+        <button class="icon-btn" id="prevMonth" aria-label="Tháng trước">‹</button>
+        <input type="month" id="monthPicker" aria-label="Chọn tháng">
+        <button class="icon-btn" id="nextMonth" aria-label="Tháng sau">›</button>
+        <button class="btn link" id="thisMonth">Tháng này</button>
+      </div>
+      <div class="seg" role="tablist">
+        <button class="seg-btn active" data-view="month">Theo tháng</button>
+        <button class="seg-btn" data-view="all">Tất cả</button>
+      </div>
+    </section>
+
+    <section class="cards">
+      <article class="card goal">
+        <div class="card-head">
+          <h2 id="goalTitle">Mục tiêu tháng</h2>
+          <button class="btn link" id="btnGoal">Đặt mục tiêu</button>
+        </div>
+        <p class="goal-num"><strong id="goalDone">0</strong><span id="goalTarget"> / chưa đặt</span> <span class="muted">bài đã nộp</span></p>
+        <div class="bar"><div class="bar-fill" id="goalBar"></div></div>
+        <p class="muted small" id="goalNote"></p>
+      </article>
+      <article class="card stat"><h3>Đang viết</h3><p class="stat-num" id="sWriting">0</p></article>
+      <article class="card stat"><h3>Đã nộp</h3><p class="stat-num" id="sSubmitted">0</p></article>
+      <article class="card stat"><h3>Chấp nhận / Đăng</h3><p class="stat-num" id="sAccepted">0</p></article>
+      <article class="card stat"><h3>Phí nộp</h3><p class="stat-num money" id="sFees">0</p></article>
+      <article class="card stat"><h3>Thưởng mục tiêu</h3><p class="stat-num money" id="sBonus">0</p><p class="muted small" id="sBonusNote"></p></article>
+    </section>
+
+    <section class="card year">
+      <div class="card-head">
+        <h2 id="yearTitle">Năm</h2>
+        <span class="muted small">Số bài đã nộp / mục tiêu từng tháng. Bấm vào tháng để xem.</span>
+      </div>
+      <div class="year-grid" id="yearGrid"></div>
+    </section>
+
+    <section class="card list">
+      <div class="card-head">
+        <h2 id="listTitle">Danh sách bài</h2>
+        <div class="filters">
+          <input type="search" id="search" placeholder="Tìm tên bài, tạp chí, người tham gia…">
+          <select id="statusFilter" aria-label="Lọc trạng thái"><option value="">Mọi trạng thái</option></select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Bài / sản phẩm</th>
+              <th>Trạng thái</th>
+              <th>Ngày làm</th>
+              <th>Ngày nộp</th>
+              <th>Người tham gia</th>
+              <th class="num">Phí nộp</th>
+              <th class="num">Thưởng</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="empty" id="empty" hidden>Chưa có bài nào. Bấm <strong>+ Thêm bài</strong> để bắt đầu.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="articleDialog">
+    <form id="articleForm" method="dialog" novalidate>
+      <div class="dlg-head">
+        <h2 id="dlgTitle">Thêm bài</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Đóng">×</button>
+      </div>
+      <div class="grid">
+        <label class="span2">Tên bài / sản phẩm *
+          <input name="title" required maxlength="500" placeholder="VD: Ứng dụng học sâu trong dự báo phụ tải">
+        </label>
+        <label>Loại sản phẩm
+          <input name="product_type" list="productTypes" placeholder="VD: Scopus Q2">
+          <datalist id="productTypes">
+            <option value="ISI / SCIE"><option value="Scopus Q1"><option value="Scopus Q2">
+            <option value="Scopus Q3"><option value="Scopus Q4"><option value="Tạp chí trong nước">
+            <option value="Hội nghị quốc tế"><option value="Hội nghị trong nước"><option value="Sách / chương sách">
+          </datalist>
+        </label>
+        <label>Trạng thái
+          <select name="status" id="statusSelect"></select>
+        </label>
+        <label>Tạp chí
+          <input name="journal_name" placeholder="Tên tạp chí / hội nghị">
+        </label>
+        <label>Link tạp chí
+          <input name="journal_url" type="url" placeholder="https://…">
+        </label>
+        <label>Ngày bắt đầu làm
+          <input name="start_date" type="date">
+        </label>
+        <label>Ngày nộp
+          <input name="submit_date" type="date">
+        </label>
+        <label>Tính vào mục tiêu tháng
+          <input name="goal_month" type="month">
+          <span class="hint">Để trống: lấy theo ngày nộp (hoặc ngày làm).</span>
+        </label>
+        <span></span>
+        <label>Phí nộp (VND)
+          <input name="submission_fee" inputmode="numeric" placeholder="0" data-money>
+        </label>
+        <label>Thưởng mục tiêu (VND)
+          <input name="bonus_amount" inputmode="numeric" placeholder="0" data-money>
+        </label>
+        <fieldset class="span2 people">
+          <legend>Người tham gia</legend>
+          <div id="peopleRows"></div>
+          <button type="button" class="btn link" id="addPerson">+ Thêm người</button>
+          <datalist id="roles">
+            <option value="Tác giả chính"><option value="Tác giả liên hệ"><option value="Đồng tác giả">
+            <option value="Hướng dẫn"><option value="Hỗ trợ">
+          </datalist>
+        </fieldset>
+        <label class="span2">Thông tin / ghi chú
+          <textarea name="info" rows="3" placeholder="Mã bài, yêu cầu của tạp chí, phản biện, hạn sửa…"></textarea>
+        </label>
+      </div>
+      <p class="form-error" id="formError" role="alert"></p>
+      <div class="dlg-foot">
+        <button type="button" class="btn danger ghost" id="btnDelete" hidden>Xóa bài</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-close>Hủy</button>
+        <button type="submit" class="btn primary">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="goalDialog">
+    <form id="goalForm" method="dialog" novalidate>
+      <div class="dlg-head">
+        <h2 id="goalDlgTitle">Mục tiêu tháng</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Đóng">×</button>
+      </div>
+      <div class="grid one">
+        <label>Số bài cần nộp trong tháng
+          <input name="target_count" type="number" min="0" step="1" inputmode="numeric">
+        </label>
+        <label>Ghi chú mục tiêu
+          <input name="note" maxlength="500" placeholder="VD: 2 bài Scopus, 1 bài hội nghị">
+        </label>
+      </div>
+      <p class="form-error" id="goalError" role="alert"></p>
+      <div class="dlg-foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-close>Hủy</button>
+        <button type="submit" class="btn primary">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="store.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
