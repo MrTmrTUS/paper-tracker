@@ -6,6 +6,6 @@
  * bằng phân quyền trong supabase/setup.sql (chỉ email trong bảng members mới xem được).
  */
 window.PAPER_CONFIG = {
-  supabaseUrl: "",
-  supabaseAnonKey: "",
+  supabaseUrl: "https://qssupxwjkbpgujdsqaop.supabase.co",
+  supabaseAnonKey: "sb_publishable_F79zzKZ3IQtZtl5oGk_CKw_lQLvXTS_",
 };
