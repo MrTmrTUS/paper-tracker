@@ -137,6 +137,21 @@ function submit(w, sel) {
   assert.strictEqual(doc.querySelector('#peopleRows [name="p_pay"]').value, "500.000+200000");
   $(w, "#articleDialog").close();
 
+  // Bảng chi nhân sự theo người.
+  const staffRows = () => [...doc.querySelectorAll("#staffRows tr.staff-row")];
+  assert.strictEqual(staffRows().length, 2, "2 người tham gia");
+  assert.match(staffRows()[0].textContent, /^Namu.*1.*1.*700\.000 đ$/);
+  assert.match($(w, "#staffSummary").textContent, /2 người · tổng 700\.000 đ/);
+  assert.match(doc.querySelector("#staffRows tr.staff-total").textContent, /Tổng700\.000 đ/);
+  const det = staffRows()[0].nextElementSibling;
+  assert(det.hidden);
+  staffRows()[0].click();
+  assert(!det.hidden && /Bài thử 1.*700\.000 đ/s.test(det.textContent));
+  assert.strictEqual(det.querySelector("td.num").title, "Công thức: 500.000+200000");
+  assert.match(doc.querySelector("#rows tr").textContent, /700\.000 đ/, "cột chi nhân sự trong danh sách");
+  $(w, "#btnStaffCsv").click();
+  assert(w.__downloads.some((n) => n.startsWith("chi-nhan-su-")));
+
   // Bài tháng sau không lẫn vào tháng này, nhưng có trong "Tất cả".
   $(w, "#btnAdd").click();
   const next = (() => { const [y, m] = thisMonth.split("-").map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; })();
@@ -167,7 +182,7 @@ function submit(w, sel) {
   // Xuất CSV và sao lưu.
   $(w, "#btnCsv").click();
   $(w, "#btnExport").click();
-  assert.deepStrictEqual(w.__downloads.map((n) => n.split("-").slice(0, 2).join("-")), ["bai-bao", "sao-luu"]);
+  assert.deepStrictEqual(w.__downloads.slice(-2).map((n) => n.split("-").slice(0, 2).join("-")), ["bai-bao", "sao-luu"]);
 
   // Xóa bài 2.
   [...doc.querySelectorAll("#rows tr")].find((r) => r.textContent.includes("Bài thử 2")).click();

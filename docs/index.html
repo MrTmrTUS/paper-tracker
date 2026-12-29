@@ -156,12 +156,31 @@
               <th>Người tham gia</th>
               <th class="num fin">Phí nộp</th>
               <th class="num fin">Thưởng</th>
+              <th class="num fin">Chi nhân sự</th>
               <th class="num fin">Nhận ròng</th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>
         </table>
         <p class="empty" id="empty" hidden>Chưa có bài nào. Bấm <strong>+ Thêm bài</strong> để bắt đầu.</p>
+      </div>
+    </section>
+
+    <section class="card fin" id="staffCard">
+      <div class="card-head">
+        <h2 id="staffTitle">Chi nhân sự</h2>
+        <div class="filters">
+          <span class="muted small" id="staffSummary"></span>
+          <button class="btn ghost" id="btnStaffCsv">Xuất Excel</button>
+        </div>
+      </div>
+      <p class="muted small">Chỉ quản trị thấy. Gom theo tên người tham gia trong các bài đang xem (theo tháng hoặc tất cả). Bấm một người để xem từng bài.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Người</th><th>Vai trò</th><th class="num">Số bài</th><th class="num">Bài đã chấp nhận</th><th class="num">Tổng chi trả</th></tr></thead>
+          <tbody id="staffRows"></tbody>
+        </table>
+        <p class="empty" id="staffEmpty" hidden>Chưa có khoản chi nào. Nhập số tiền ở ô “Chi trả” của từng người tham gia trong bài.</p>
       </div>
     </section>
   </main>

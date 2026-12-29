@@ -97,6 +97,8 @@ Nếu email vào mục Spam: nhờ người nhận đánh dấu “Không phải
 
 Phí nộp / phí đăng, thưởng mục tiêu, chi trả cho từng người tham gia, thuế và **nhận ròng** (= thưởng − phí đăng − chi nhân sự − thuế) được lưu riêng trong bảng `paper_finance`. Máy chủ chỉ trả bảng này cho tài khoản **Quản trị**; thành viên thường không thấy các ô, cột và thẻ số liệu về tiền, kể cả khi biết mật khẩu nhóm. Thành viên sửa bài cũng không làm mất số tiền quản trị đã nhập.
 
+Bảng **Chi nhân sự** (cuối trang, chỉ quản trị thấy) gom theo từng người tham gia trong các bài đang xem (theo tháng hoặc tất cả): vai trò, số bài, số bài đã chấp nhận, tổng chi trả; bấm một người để xem từng bài và số tiền, **Xuất Excel** để lấy bảng chi tiết. Danh sách bài cũng có cột **Chi nhân sự**.
+
 Các ô tiền nhập được công thức như Excel: `+ − * / ( )` và `%`, ví dụ `2600*30000`, `(5+3)*1.000.000`, `50000000*10%`. App hiện kết quả ngay dưới ô và giữ nguyên công thức khi mở lại bài.
 
 Ở bản cá nhân và bản chạy trên máy (một người dùng) thì luôn thấy phần tài chính.

@@ -291,3 +291,11 @@ code { font-size: 12px; background: var(--bg); padding: 0 4px; border-radius: 4p
 .remind-list textarea.r-msg { border: 1px solid var(--line); resize: vertical; font: inherit; font-size: 13px; }
 .my-reminders { border-color: var(--warn); }
 @media (max-width: 560px) { .remind-list li { grid-template-columns: 1fr; } .remind-list .r-actions { justify-content: flex-start; } }
+
+/* chi nhân sự */
+#staffRows tr.staff-row { cursor: pointer; }
+#staffRows tr.staff-row td:first-child::before { content: "▸ "; color: var(--muted); }
+#staffRows tr.staff-row.open td:first-child::before { content: "▾ "; }
+#staffRows tr.staff-detail td { background: var(--bg); padding: 6px 10px 10px 28px; }
+#staffRows tr.staff-detail table td { background: none; border-bottom: 1px dashed var(--line); padding: 4px 8px; white-space: normal; }
+#staffRows tfoot td, #staffRows tr.staff-total td { font-weight: 600; border-top: 2px solid var(--line); }

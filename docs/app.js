@@ -124,6 +124,75 @@
     renderDue();
     renderYear();
     renderRows();
+    renderStaff();
+  }
+
+  /* ---------------- chi nhân sự theo người (chỉ quản trị) ---------------- */
+  function staffSummary(arts) {
+    const by = new Map();
+    for (const a of arts) {
+      for (const p of a.participants || []) {
+        const key = p.name.trim().toLowerCase();
+        if (!key) continue;
+        const e = by.get(key) || { name: p.name.trim(), roles: new Set(), total: 0, items: [] };
+        if (p.role) e.roles.add(p.role);
+        e.total += Number(p.pay) || 0;
+        e.items.push({ a, pay: Number(p.pay) || 0, expr: p.pay_expr || "", role: p.role || "" });
+        by.set(key, e);
+      }
+    }
+    return [...by.values()].sort((x, y) => y.total - x.total || x.name.localeCompare(y.name, "vi"));
+  }
+
+  function staffScope() {
+    return state.view === "month" ? state.articles.filter((a) => a.goal_month === state.month) : state.articles;
+  }
+
+  function renderStaff() {
+    if (!canSeeFinance()) { $("#staffRows").replaceChildren(); return; }
+    const list = staffSummary(staffScope());
+    const total = list.reduce((s, e) => s + e.total, 0);
+    $("#staffTitle").textContent = state.view === "month" ? `Chi nhân sự tháng ${monthLabel(state.month)}` : "Chi nhân sự (tất cả)";
+    $("#staffSummary").textContent = list.length ? `${list.length} người · tổng ${fmtMoney(total)}` : "";
+    const paid = list.filter((e) => e.total > 0 || e.items.length);
+    $("#staffEmpty").hidden = total > 0;
+    const body = $("#staffRows");
+    const rows = [];
+    for (const e of paid) {
+      const detail = el("tr", { class: "staff-detail", hidden: true },
+        el("td", { colspan: "5" }, el("table", {}, el("tbody", {}, ...e.items.map((it) => el("tr", {},
+          el("td", {}, el("a", { href: "#", text: it.a.title, onclick: (ev) => { ev.preventDefault(); openArticle(it.a); } })),
+          el("td", { class: "muted small", text: [STATUS_LABEL[it.a.status], "tháng " + monthLabel(it.a.goal_month), it.role].filter(Boolean).join(" · ") }),
+          el("td", { class: "num", text: it.pay ? fmtMoney(it.pay) : "—", title: it.expr ? "Công thức: " + it.expr : "" })))))));
+      const row = el("tr", { class: "staff-row", tabindex: "0" },
+        el("td", { text: e.name }),
+        el("td", { class: "muted small", text: [...e.roles].join(", ") }),
+        el("td", { class: "num", text: String(e.items.length) }),
+        el("td", { class: "num", text: String(e.items.filter((it) => S.ACCEPTED.has(it.a.status)).length) }),
+        el("td", { class: "num", text: fmtMoney(e.total) }));
+      const toggle = () => { detail.hidden = !detail.hidden; row.classList.toggle("open", !detail.hidden); };
+      row.addEventListener("click", toggle);
+      row.addEventListener("keydown", (ev) => { if (ev.key === "Enter") toggle(); });
+      rows.push(row, detail);
+    }
+    if (paid.length) rows.push(el("tr", { class: "staff-total" }, el("td", { colspan: "4", text: "Tổng" }), el("td", { class: "num", text: fmtMoney(total) })));
+    body.replaceChildren(...rows);
+  }
+
+  function exportStaffCsv() {
+    const esc = (v) => {
+      let s = String(v ?? "");
+      if (/^[=+\-@]/.test(s)) s = "'" + s;
+      return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [["Người", "Vai trò", "Bài", "Trạng thái", "Tháng mục tiêu", "Chi trả (VND)", "Công thức"].map(esc).join(",")];
+    for (const e of staffSummary(staffScope())) {
+      for (const it of e.items) lines.push([e.name, it.role, it.a.title, STATUS_LABEL[it.a.status], it.a.goal_month, it.pay, it.expr].map(esc).join(","));
+      lines.push([e.name, "", "TỔNG", "", "", e.total, ""].map(esc).join(","));
+    }
+    const name = state.view === "month" ? `chi-nhan-su-${state.month}.csv` : "chi-nhan-su-tat-ca.csv";
+    download(name, "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");
+    if (state.store.kind === "cloud") toast("Tệp Excel chưa mã hóa. Hãy cất ở chỗ an toàn.", true);
   }
 
   /* ---------------- việc sắp tới / quá hạn ---------------- */
@@ -368,6 +437,7 @@
           el("td", { class: "people-cell", text: people, title: a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "")).join("\n") }),
           el("td", { class: "num fin", text: a.submission_fee ? fmtMoney(a.submission_fee) : "" }),
           el("td", { class: "num fin", text: a.bonus_amount ? fmtMoney(a.bonus_amount) : "" }),
+          el("td", { class: "num fin", text: canSeeFinance() && S.personnelCost(a) ? fmtMoney(S.personnelCost(a)) : "", title: canSeeFinance() ? a.participants.filter((p) => p.pay).map((p) => `${p.name}: ${fmtMoney(p.pay)}`).join("\n") : "" }),
           el("td", { class: "num fin" + (S.netAmount(a) < 0 ? " neg" : ""), text: canSeeFinance() && (a.bonus_amount || a.submission_fee || a.tax_amount || S.personnelCost(a)) ? fmtSigned(S.netAmount(a)) : "", title: canSeeFinance() ? `Chi nhân sự ${fmtMoney(S.personnelCost(a))}, thuế ${fmtMoney(a.tax_amount || 0)}` : "" }))
       );
     }
@@ -925,6 +995,7 @@
     $("#btnExport").addEventListener("click", exportBackup);
     $("#fileImport").addEventListener("change", importBackup);
     $("#btnCsv").addEventListener("click", exportCsv);
+    $("#btnStaffCsv").addEventListener("click", exportStaffCsv);
   }
 
 

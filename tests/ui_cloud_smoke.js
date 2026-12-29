@@ -147,6 +147,7 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   assert.strictEqual(d.finance.length, 1, "tài chính lưu riêng");
   assert(d.finance[0].payload.startsWith("v1.") && d.finance[0].article_id === d.articles[0].id);
   assert(!w.document.body.classList.contains("no-finance"), "quản trị thấy tài chính");
+  assert.match($(w, "#staffRows").textContent, /Nguyễn Văn A.*3\.000\.000 đ/s, "quản trị thấy chi nhân sự");
   assert.match($(w, "#sFees").textContent, /2\.000\.000/);
   // nhận ròng = 20tr − 2tr − 3tr − 2tr = 13tr (bài chưa chấp nhận nên dòng ghi chú có số)
   assert.match($(w, "#sNetNote").textContent, /13\.000\.000/);
@@ -252,6 +253,7 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   await waitFor(() => $(w, "#myReminders").hidden, "đã xem lời nhắc");
   // Thành viên thường không thấy tiền.
   assert(w.document.body.classList.contains("no-finance"), "thành viên không thấy tài chính");
+  assert.strictEqual(w.document.querySelectorAll("#staffRows tr").length, 0, "thành viên không có bảng chi nhân sự");
   const rowText = w.document.querySelector("#rows tr").textContent;
   assert(!/2\.000\.000|13\.000\.000/.test(rowText), "không có số tiền trên dòng: " + rowText);
   w.document.querySelector("#rows tr").click();
