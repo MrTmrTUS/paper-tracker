@@ -414,11 +414,14 @@
   async function enterCloud() {
     const st = state.store;
     if (!st.session) { setAuthMode(authMode); return showView("auth"); }
+    $("#noAccessError").textContent = "";
     try {
       await st.loadMe();
     } catch (err) {
       if (!st.session) { showView("auth"); $("#authError").textContent = err.message; return; }
-      toast("Không kết nối được máy chủ dữ liệu: " + err.message, true);
+      $("#noAccessEmail").textContent = st.session.email;
+      $("#noAccessError").textContent = "Không đọc được danh sách thành viên: " + err.message +
+        ". Kiểm tra đã chạy tệp supabase/setup.sql trên Supabase chưa.";
       return showView("noaccess");
     }
     if (!st.me) {

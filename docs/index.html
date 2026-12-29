@@ -54,7 +54,8 @@
     <div class="card auth-card">
       <h2>Chưa được thêm vào nhóm</h2>
       <p>Tài khoản <strong id="noAccessEmail"></strong> đã đăng nhập, nhưng chưa có trong danh sách thành viên.</p>
-      <p class="muted">Gửi email này cho quản trị nhóm để được thêm vào, rồi bấm Thử lại.</p>
+      <p class="muted" id="noAccessHint">Gửi email này cho quản trị nhóm để được thêm vào, rồi bấm Thử lại.</p>
+      <p class="form-error" id="noAccessError" role="alert"></p>
       <div class="auth-links">
         <button class="btn primary" id="btnRetryAccess">Thử lại</button>
         <button class="btn ghost" id="btnLogout2">Đăng xuất</button>
