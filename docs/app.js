@@ -399,7 +399,8 @@
     const year = state.month.slice(0, 4);
     $("#yearTitle").textContent = `Năm ${year}`;
     const grid = $("#yearGrid");
-    grid.replaceChildren();
+    // Đường lưới ngang nét đứt để ước lượng chiều cao cột.
+    grid.replaceChildren(el("div", { class: "y-lines", "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("i"), el("i")));
     for (let m = 1; m <= 12; m++) {
       const key = `${year}-${String(m).padStart(2, "0")}`;
       const arts = state.articles.filter((a) => a.goal_month === key);
@@ -1015,6 +1016,12 @@
       if (state.journal && e.target.value.trim().toLowerCase() !== state.journalName.trim().toLowerCase()) setArticleJournal(null, "");
     });
 
+    // Menu Dữ liệu: đóng sau khi chọn, hoặc khi bấm ra ngoài / Esc.
+    const dataMenu = $("#dataMenu");
+    dataMenu.querySelectorAll("button.menu-item").forEach((b) => b.addEventListener("click", () => { dataMenu.open = false; }));
+    $("#fileImport").addEventListener("change", () => { dataMenu.open = false; });
+    document.addEventListener("click", (e) => { if (dataMenu.open && !dataMenu.contains(e.target)) dataMenu.open = false; });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && dataMenu.open) { dataMenu.open = false; dataMenu.querySelector("summary").focus(); } });
     $("#btnExport").addEventListener("click", exportBackup);
     $("#fileImport").addEventListener("change", importBackup);
     $("#btnCsv").addEventListener("click", exportCsv);
