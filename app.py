@@ -429,10 +429,23 @@ def clean_journal(j) -> dict | None:
         "h_index": whole("h_index", 10**5),
         "topics": topics,
         "checked_at": checked if DATE_RE.match(checked) else "",
+        # Số liệu thời gian xử lý bài (ngày) và tỉ lệ chấp nhận (%): người dùng nhập, hoặc ước tính từ Crossref.
+        "days_first_decision": whole("days_first_decision", 3650),
+        "days_first_review": whole("days_first_review", 3650),
+        "days_to_accept": whole("days_to_accept", 3650),
+        "days_accept_to_pub": whole("days_accept_to_pub", 3650),
+        "acceptance_rate": whole("acceptance_rate", 101),
+        "est_n": whole("est_n", 10**4) or 0,
+        "est_pub_n": whole("est_pub_n", 10**4) or 0,
+        "est_at": str(j.get("est_at") or "") if DATE_RE.match(str(j.get("est_at") or "")) else "",
     }
     if not (out["source"] or out["issn_l"] or out["issn"] or out["publisher"] or out["homepage"]):
         return None
     return out
+
+
+JOURNAL_STAT_KEYS = ("days_first_decision", "days_first_review", "days_to_accept", "days_accept_to_pub",
+                     "acceptance_rate")
 
 
 def _dump_journal(j: dict | None) -> str:
@@ -514,7 +527,8 @@ def articles_csv(arts: list[dict]) -> str:
     w.writerow([
         "ID", "Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái",
         "Tháng mục tiêu", "Ngày bắt đầu", "Ngày nộp", "Người tham gia", "Phí nộp (VND)",
-        "Thưởng mục tiêu (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)", "Thông tin",
+        "Thưởng mục tiêu (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)", "Thông tin", "Ngày tới quyết định đầu tiên", "Ngày tới phản biện đầu tiên",
+        "Ngày từ nộp tới chấp nhận", "Ngày từ chấp nhận tới đăng", "Tỉ lệ chấp nhận (%)",
     ])
     for a in arts:
         people = "; ".join(p["name"] + (f" ({p['role']})" if p["role"] else "")
@@ -525,6 +539,7 @@ def articles_csv(arts: list[dict]) -> str:
             labels.get(a["status"], a["status"]), a["goal_month"], a["start_date"] or "",
             a["submit_date"] or "", people, a["submission_fee"], a["bonus_amount"], personnel_cost(a),
             a.get("tax_amount", 0), net_amount(a), a["info"],
+            *[("" if (a.get("journal") or {}).get(k) is None else a["journal"][k]) for k in JOURNAL_STAT_KEYS],
         ])
     return "\ufeff" + buf.getvalue()  # BOM để Excel đọc đúng tiếng Việt
 

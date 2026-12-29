@@ -193,6 +193,19 @@ function submit(w, sel) {
   assert(hrefs.some((h) => h.startsWith("https://www.overleaf.com/latex/templates?q=")), "link template Overleaf");
   assert(hrefs.includes("https://www.scimagojr.com/journalsearch.php?q=2352-4847"));
   assert(!$(w, "#jlApcWrap").hidden);
+  // Số liệu thời gian: ước tính từ Crossref (chỉ gửi ISSN), nhập tay quyết định đầu tiên và tỉ lệ chấp nhận.
+  const est = [...doc.querySelectorAll("#journalDetail button")].find((b) => b.textContent === "Ước tính từ Crossref");
+  est.click();
+  await tick(w, 120);
+  const stat = (k, root = "#journalDetail") => doc.querySelector(`${root} [data-stat="${k}"]`);
+  assert.strictEqual(stat("days_to_accept").value, "90", $(w, "#journalDetail .jl-stat-status").textContent);
+  assert.strictEqual(stat("days_accept_to_pub").value, "15");
+  assert.match($(w, "#journalDetail .jl-stat-status").textContent, /3 bài/);
+  assert(journalCalls.some((u) => u.startsWith("https://api.crossref.org/journals/2352-4847/works?")));
+  stat("days_first_decision").value = "21";
+  stat("days_first_decision").dispatchEvent(new w.Event("input"));
+  stat("acceptance_rate").value = "28";
+  stat("acceptance_rate").dispatchEvent(new w.Event("input"));
   $(w, "#jlApc").checked = true;
   $(w, "#jlRate").value = "26.000";
   $(w, "#jlUse").click();
@@ -217,6 +230,11 @@ function submit(w, sel) {
   assert.strictEqual(saved.journal.publisher, "Elsevier BV");
   assert.strictEqual(saved.journal.apc_usd, 3700);
   assert.strictEqual(saved.submission_fee, 96200000);
+  assert.strictEqual(saved.journal.days_to_accept, 90);
+  assert.strictEqual(saved.journal.est_n, 3);
+  assert.strictEqual(saved.journal.days_first_decision, 21);
+  assert.strictEqual(saved.journal.acceptance_rate, 28);
+  assert.strictEqual(saved.journal.days_first_review, null);
 
   // Mở lại bài: thẻ tạp chí còn; gõ sang tạp chí khác thì bỏ thông tin cũ.
   [...doc.querySelectorAll("#rows tr")].find((r) => r.textContent.includes("Bài có tạp chí")).click();
@@ -238,11 +256,23 @@ function submit(w, sel) {
   assert($(w, "#articleDialog").open);
   assert.strictEqual($(w, "#articleForm").elements.journal_name.value, "Energy Reports");
   assert.strictEqual($(w, "#articleForm").elements.submission_fee.value, "", "không ghi APC khi không chọn");
+  assert.strictEqual(doc.querySelector('#journalCard [data-stat="acceptance_rate"]').value, "28", "dùng lại số đã nhập ở bài khác cùng ISSN");
+  assert.strictEqual(doc.querySelector('#journalCard [data-stat="days_to_accept"]').value, "90");
   $(w, "#articleDialog").close();
 
   // IEEE: link template IEEE; không thấy thì báo rõ.
   const links = w.PaperJournals.links("IEEE Access", w.PaperStore.cleanJournal({ source: "openalex", publisher: "Institute of Electrical and Electronics Engineers", homepage: "http://ieeexplore.ieee.org/x" }));
   assert(links.some((l) => l.group === "template" && l.url.includes("ieeeauthorcenter.ieee.org")));
+  $(w, "#btnJournal").click();
+  $(w, "#journalForm").elements.q.value = "ieee access";
+  $(w, "#journalForm").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await tick(w, 120);
+  doc.querySelector("#journalResults li button").click();
+  [...doc.querySelectorAll("#journalDetail button")].find((b) => b.textContent === "Ước tính từ Crossref").click();
+  await tick(w, 120);
+  assert.match($(w, "#journalDetail .jl-stat-status").textContent, /không công bố/);
+  $(w, "#journalDialog").close();
+  assert.strictEqual(w.PaperJournals.parseDay("25 Mar. 2026"), Date.UTC(2026, 2, 25));
   $(w, "#btnJournal").click();
   $(w, "#journalForm").elements.q.value = "khong co tap chi nay";
   $(w, "#journalForm").dispatchEvent(new w.Event("submit", { cancelable: true }));

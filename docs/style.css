@@ -239,3 +239,10 @@ body.no-finance .fin, body.no-finance #jlApcWrap { display: none !important; }
 .net-line { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
 .net-line strong.neg, td.neg, .stat-num.neg { color: var(--bad); }
 code { font-size: 12px; background: var(--bg); padding: 0 4px; border-radius: 4px; }
+.jl-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; }
+.jl-stats label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); font-weight: 500; }
+.jl-stats .hint { font-style: italic; }
+.jl-stat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; font-size: 13px; }
+.jl-stat-actions a { color: var(--accent); text-decoration: none; }
+.jl-stat-actions a:hover { text-decoration: underline; }
+.jl-stat-status:not(:empty) { margin-top: 6px; }

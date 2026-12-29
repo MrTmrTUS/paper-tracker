@@ -193,6 +193,15 @@
       h_index: int(j.h_index, 1e5),
       topics: (Array.isArray(j.topics) ? j.topics : []).map((t) => str(t, 120)).filter(Boolean).slice(0, 5),
       checked_at: DATE_RE.test(String(j.checked_at ?? "")) ? String(j.checked_at) : "",
+      // Số liệu thời gian xử lý bài (ngày) và tỉ lệ chấp nhận (%): người dùng nhập, hoặc ước tính từ Crossref.
+      days_first_decision: int(j.days_first_decision, 3650),
+      days_first_review: int(j.days_first_review, 3650),
+      days_to_accept: int(j.days_to_accept, 3650),
+      days_accept_to_pub: int(j.days_accept_to_pub, 3650),
+      acceptance_rate: int(j.acceptance_rate, 101),
+      est_n: int(j.est_n, 1e4) || 0, // >0: days_to_accept là ước tính từ bấy nhiêu bài trên Crossref
+      est_pub_n: int(j.est_pub_n, 1e4) || 0,
+      est_at: DATE_RE.test(String(j.est_at ?? "")) ? String(j.est_at) : "",
     };
     if (!out.source && !out.issn_l && !out.issn.length && !out.publisher && !out.homepage) return null;
     return out;

@@ -196,6 +196,12 @@ class JournalTest(unittest.TestCase):
         self.assertTrue(j["hijacked"])
         self.assertEqual(j["country"], "")
         self.assertEqual(j["topics"], ["A"])
+        st = app.clean_journal({"source": "openalex", "days_first_decision": 21, "acceptance_rate": 140,
+                                "days_to_accept": "90", "est_n": 3, "est_at": "2026-12-29"})
+        self.assertEqual(st["days_first_decision"], 21)
+        self.assertIsNone(st["acceptance_rate"])
+        self.assertIsNone(st["days_to_accept"])
+        self.assertEqual((st["est_n"], st["est_at"]), (3, "2026-12-29"))
         self.assertIsNone(app.clean_journal({"foo": 1}))
         self.assertIsNone(app.clean_journal("x"))
 

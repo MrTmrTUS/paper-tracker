@@ -35,6 +35,17 @@ function makeJournalFetch(log, { openalexDown = false } = {}) {
       return json(200, { meta: { count: 0 }, results: [] });
     }
     if (url.hostname === "api.crossref.org") {
+      if (url.pathname === "/journals/2352-4847/works") {
+        // 3 bài có lịch sử (60, 90, 120 ngày tới chấp nhận; 10, 20 ngày tới đăng), 1 bài không có
+        const h = (rec, acc, pub) => [{ name: "received", value: rec }, { name: "accepted", value: acc }, ...(pub ? [{ name: "published_online", value: pub }] : [])];
+        return json(200, { message: { items: [
+          { DOI: "10.1/a", assertion: h("2026-01-01", "2026-03-02", "2026-03-12") },
+          { DOI: "10.1/b", assertion: h("1 February 2026", "2 May 2026"), "published-online": { "date-parts": [[2026, 5, 22]] } },
+          { DOI: "10.1/c", assertion: h("March 1, 2026", "June 29, 2026") },
+          { DOI: "10.1/d", assertion: [{ name: "publisher", value: "X" }] },
+        ] } });
+      }
+      if (url.pathname === "/journals/2169-3536/works") return json(200, { message: { items: [{ DOI: "10.1/e", assertion: [] }] } });
       if (url.pathname === "/journals") return json(200, { message: { items: [{ title: "Energy Reports", publisher: "Elsevier BV", ISSN: ["2352-4847"], subjects: [] }] } });
       return json(404, {});
     }

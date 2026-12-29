@@ -332,6 +332,82 @@
     return out;
   }
 
+
+  /* Số liệu thời gian xử lý bài: ô nhập + nút ước tính từ Crossref. Sửa trực tiếp vào meta. */
+  function statsEditor(meta, name) {
+    const status = el("p", { class: "muted small jl-stat-status" });
+    const inputs = {};
+    const describe = () => {
+      const bits = [];
+      if (meta.est_n && meta.days_to_accept !== null) bits.push(`“Từ nộp tới chấp nhận” là trung vị của ${meta.est_n} bài gần đây trên Crossref`);
+      if (meta.est_pub_n && meta.days_accept_to_pub !== null) bits.push(`“Từ chấp nhận tới đăng” từ ${meta.est_pub_n} bài`);
+      status.textContent = bits.length ? bits.join("; ") + (meta.est_at ? ` (ước tính ngày ${fmtDate(meta.est_at)}).` : ".") : "";
+    };
+    const grid = el("div", { class: "jl-stats" }, J.STAT_FIELDS.map(([k, label, en, unit]) => {
+      const inp = el("input", { type: "number", min: "0", max: unit === "%" ? "100" : "3650", step: "1", inputmode: "numeric", placeholder: "chưa có", "data-stat": k, "aria-label": label });
+      inp.value = meta[k] ?? "";
+      inp.addEventListener("input", () => {
+        const n = inp.value === "" ? null : Math.round(Number(inp.value));
+        meta[k] = Number.isFinite(n) && n >= 0 ? Math.min(n, unit === "%" ? 100 : 3649) : null;
+        if (k === "days_to_accept") meta.est_n = 0;
+        if (k === "days_accept_to_pub") meta.est_pub_n = 0;
+        describe();
+      });
+      inputs[k] = inp;
+      return el("label", {}, el("span", { text: label }), el("span", { class: "hint", text: en }), inp);
+    }));
+    const issn = meta.issn_l || (meta.issn && meta.issn[0]) || "";
+    const btn = el("button", { type: "button", class: "btn ghost", text: "Ước tính từ Crossref", title: "Lấy ngày nhận, ngày chấp nhận, ngày đăng của tối đa 100 bài mới nhất. Chỉ gửi ISSN đi." });
+    btn.disabled = !issn;
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      status.textContent = "Đang lấy lịch sử bài trên Crossref…";
+      try {
+        const r = await J.estimateTimes(issn);
+        if (!r.est_n && !r.est_pub_n) {
+          status.textContent = r.sampled
+            ? "Nhà xuất bản không công bố ngày nhận / chấp nhận bài trên Crossref (thường gặp với Elsevier). Bro xem trang tạp chí và tự nhập nhé."
+            : "Crossref chưa có bài nào của tạp chí này.";
+          return;
+        }
+        if (r.est_n) { meta.days_to_accept = r.days_to_accept; meta.est_n = r.est_n; inputs.days_to_accept.value = r.days_to_accept; }
+        if (r.est_pub_n) { meta.days_accept_to_pub = r.days_accept_to_pub; meta.est_pub_n = r.est_pub_n; inputs.days_accept_to_pub.value = r.days_accept_to_pub; }
+        meta.est_at = r.est_at;
+        describe();
+      } catch (err) {
+        status.textContent = err.message || String(err);
+      } finally {
+        btn.disabled = !issn;
+      }
+    });
+    describe();
+    const links = J.statsLinks(name, meta);
+    return el("div", { class: "jl-stat-wrap" },
+      el("h4", { text: "Thời gian xử lý & tỉ lệ chấp nhận" }),
+      grid,
+      el("div", { class: "jl-stat-actions" }, btn,
+        links.map((l) => el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", text: l.label + (l.kind === "search" ? " (tìm kiếm)" : "") }))),
+      status,
+      el("p", { class: "muted small", text: "Quyết định đầu tiên, phản biện đầu tiên và tỉ lệ chấp nhận không có trong dữ liệu mở: bro lấy từ trang tạp chí rồi nhập vào. Số đã nhập được dùng lại khi tra lại tạp chí này." }));
+  }
+
+  /* Lấy số liệu đã nhập ở bài khác cùng tạp chí (cùng ISSN). */
+  function knownStats(meta) {
+    const keys = new Set([meta.issn_l, ...(meta.issn || [])].filter(Boolean));
+    if (!keys.size) return;
+    const others = state.articles.map((a) => a.journal).filter((j) => j && [j.issn_l, ...(j.issn || [])].some((x) => keys.has(x)));
+    for (const [k] of J.STAT_FIELDS) {
+      if (meta[k] !== null && meta[k] !== undefined) continue;
+      const src = others.find((j) => j[k] !== null && j[k] !== undefined);
+      if (src) {
+        meta[k] = src[k];
+        if (k === "days_to_accept") meta.est_n = src.est_n || 0;
+        if (k === "days_accept_to_pub") meta.est_pub_n = src.est_pub_n || 0;
+        if (src.est_at && !meta.est_at) meta.est_at = src.est_at;
+      }
+    }
+  }
+
   function renderJournalCard() {
     const card = $("#journalCard");
     const meta = state.journal;
@@ -343,7 +419,8 @@
         el("span", { class: "muted small", text: J.summary(meta).join(" · ") || "Đã gắn thông tin tạp chí" }),
         el("button", { type: "button", class: "btn link", text: "Bỏ thông tin tra cứu", onclick: () => setArticleJournal(null, "") })),
       ...warnings(meta),
-      linkList(name, meta));
+      linkList(name, meta),
+      statsEditor(meta, name));
   }
 
   function setArticleJournal(meta, name) {
@@ -415,8 +492,9 @@
   function pickResult(i) {
     const r = jl.results[i];
     if (!r) return;
-    jl.picked = r;
-    const m = r.meta;
+    jl.picked = { ...r, meta: S.cleanJournal(r.meta) || { ...r.meta } };
+    const m = jl.picked.meta;
+    knownStats(m);
     const d = $("#journalDetail");
     const facts = [];
     if (m.topics && m.topics.length) facts.push(el("p", { class: "muted small", text: "Chủ đề chính: " + m.topics.join("; ") }));
@@ -426,6 +504,7 @@
       ...facts,
       ...warnings(m),
       linkList(r.name, m),
+      statsEditor(m, r.name),
       el("p", { class: "jl-hint", text: "Quy định và phí có thể đã đổi. Luôn đọc trang hướng dẫn tác giả chính thức trước khi nộp. Link có chữ “tìm kiếm” là link tìm, không phải trang chính thức." }));
     $("#journalResults").hidden = true;
     d.hidden = false;
@@ -486,7 +565,7 @@
   function exportCsv() {
     const head = ["Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái", "Tháng mục tiêu",
       "Ngày bắt đầu", "Ngày nộp", "Người tham gia",
-      ...(canSeeFinance() ? ["Phí nộp (VND)", "Thưởng mục tiêu (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)"] : []), "Thông tin"];
+      ...(canSeeFinance() ? ["Phí nộp (VND)", "Thưởng mục tiêu (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)"] : []), "Thông tin", ...J.STAT_FIELDS.map(([, label]) => label)];
     const esc = (v) => {
       let s = String(v ?? "");
       if (/^[=+\-@]/.test(s)) s = "'" + s; // tránh Excel hiểu thành công thức
@@ -500,7 +579,7 @@
         fmtDate(a.start_date), fmtDate(a.submit_date),
         a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "") + (canSeeFinance() && p.pay ? `: ${p.pay}` : "")).join("; "),
         ...(canSeeFinance() ? [a.submission_fee || 0, a.bonus_amount || 0, S.personnelCost(a), a.tax_amount || 0, S.netAmount(a)] : []),
-        a.info].map(esc).join(","));
+        a.info, ...J.STAT_FIELDS.map(([k]) => j[k] ?? "")].map(esc).join(","));
     }
     const name = state.view === "month" ? `bai-bao-${state.month}.csv` : "bai-bao-tat-ca.csv";
     download(name, "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");

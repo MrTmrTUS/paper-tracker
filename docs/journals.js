@@ -206,6 +206,91 @@
     return out;
   }
 
+
+  /* ---------------- số liệu thời gian xử lý bài ---------------- */
+  const STAT_FIELDS = [
+    ["days_first_decision", "Ngày tới quyết định đầu tiên", "First decision", "ngày"],
+    ["days_first_review", "Ngày tới phản biện đầu tiên", "First review", "ngày"],
+    ["days_to_accept", "Ngày từ nộp tới chấp nhận", "Submission to acceptance", "ngày"],
+    ["days_accept_to_pub", "Ngày từ chấp nhận tới đăng", "Acceptance to publication", "ngày"],
+    ["acceptance_rate", "Tỉ lệ chấp nhận (%)", "Acceptance rate", "%"],
+  ];
+  const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+  /* Ngày trong lịch sử bài trên Crossref: "2018-03-25", "25 March 2018", "March 25, 2018", hoặc date-parts. */
+  function parseDay(v) {
+    if (v && Array.isArray(v["date-parts"])) {
+      const [y, m, d] = v["date-parts"][0] || [];
+      return y && m && d ? Date.UTC(y, m - 1, d) : null;
+    }
+    const t = String(v ?? "").trim().toLowerCase();
+    let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
+    if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]);
+    m = /^(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})$/.exec(t);
+    if (m) { const i = MONTHS.findIndex((x) => x.startsWith(m[2].slice(0, 3))); return i >= 0 ? Date.UTC(+m[3], i, +m[1]) : null; }
+    m = /^([a-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/.exec(t);
+    if (m) { const i = MONTHS.findIndex((x) => x.startsWith(m[1].slice(0, 3))); return i >= 0 ? Date.UTC(+m[3], i, +m[2]) : null; }
+    return null;
+  }
+  function median(list) {
+    if (!list.length) return null;
+    const a = [...list].sort((x, y) => x - y);
+    const h = a.length >> 1;
+    return Math.round(a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2);
+  }
+
+  /* Ước tính số ngày từ nộp (received) tới chấp nhận (accepted), và từ chấp nhận tới đăng online,
+   * từ lịch sử của tối đa 100 bài mới nhất trên Crossref. Chỉ gửi ISSN đi.
+   * Nhiều nhà xuất bản (VD Elsevier) không công bố các ngày này: khi đó n = 0. */
+  async function estimateTimes(issnInput, fetchImpl) {
+    const issn = normIssn(issnInput);
+    if (!issn) throw new LookupError("Cần ISSN của tạp chí để ước tính.");
+    const url = `${CROSSREF}/journals/${issn}/works?filter=type:journal-article&sort=published&order=desc&rows=100&select=DOI,assertion,published-online`;
+    let d;
+    try {
+      d = await getJson(url, fetchImpl);
+    } catch (e) {
+      // Phòng khi Crossref không nhận tham số select: lấy ít bài hơn, đủ trường.
+      if (!/\((400|422)\)/.test(e.message)) throw e;
+      d = await getJson(`${CROSSREF}/journals/${issn}/works?filter=type:journal-article&sort=published&order=desc&rows=40`, fetchImpl);
+    }
+    const items = d && d.message && Array.isArray(d.message.items) ? d.message.items : [];
+    const toAccept = [];
+    const toPub = [];
+    const DAY = 86400000;
+    for (const it of items) {
+      const h = {};
+      for (const a of Array.isArray(it.assertion) ? it.assertion : []) {
+        if (a && typeof a.name === "string") h[a.name.toLowerCase()] = a.value;
+      }
+      const rec = parseDay(h.received);
+      const acc = parseDay(h.accepted);
+      const pub = parseDay(h.published_online ?? h.first_online ?? h["published online"]) ?? parseDay(it["published-online"]);
+      if (rec !== null && acc !== null) {
+        const n = (acc - rec) / DAY;
+        if (n >= 0 && n < 3650) toAccept.push(n);
+      }
+      if (acc !== null && pub !== null) {
+        const n = (pub - acc) / DAY;
+        if (n >= 0 && n < 3650) toPub.push(n);
+      }
+    }
+    return {
+      sampled: items.length,
+      days_to_accept: median(toAccept), est_n: toAccept.length,
+      days_accept_to_pub: median(toPub), est_pub_n: toPub.length,
+      est_at: today(),
+    };
+  }
+
+  /* Nơi xem số liệu do nhà xuất bản công bố (quyết định đầu tiên, tỉ lệ chấp nhận…). */
+  function statsLinks(name, meta) {
+    const out = [];
+    if (meta && meta.homepage) out.push({ label: "Trang chủ tạp chí (thường có mục Journal metrics / Insights)", url: meta.homepage, kind: "exact" });
+    if (name) out.push({ label: "Tìm số liệu thời gian xử lý và tỉ lệ chấp nhận", url: google(`"${name}" "first decision" OR "acceptance rate" OR "submission to acceptance"`), kind: "search" });
+    return out;
+  }
+
   /* Dòng tóm tắt ngắn: nhà xuất bản · ISSN · OA · APC */
   function summary(meta) {
     if (!meta) return [];
@@ -221,5 +306,5 @@
     return bits;
   }
 
-  global.PaperJournals = { search, links, guideUrl, summary, cleanJournal, normIssn, isIssn, publisherKind, LookupError, _cache: cache };
+  global.PaperJournals = { search, links, estimateTimes, statsLinks, STAT_FIELDS, parseDay, guideUrl, summary, cleanJournal, normIssn, isIssn, publisherKind, LookupError, _cache: cache };
 })(typeof window !== "undefined" ? window : globalThis);

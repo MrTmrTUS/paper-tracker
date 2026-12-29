@@ -32,7 +32,10 @@ Mẹo: khi nhập ngày nộp, app tự chuyển trạng thái sang “Đã nộ
 - **Cảnh báo tạp chí giả mạo**: tạp chí bị OpenAlex đánh dấu nghi giả mạo (hijacked) hiện chữ đỏ, cả trong danh sách bài.
 - **Quy định & template**: link thẳng tới trang hướng dẫn tác giả khi suy ra được từ trang chủ tạp chí (Elsevier, Springer, MDPI, Taylor & Francis, Wiley), IEEE Author Center và template IEEE / MDPI, template trên Overleaf, xếp hạng Scimago (Q1–Q4), DOAJ. Link ghi “tìm kiếm” là link tìm, không phải trang chính thức.
 - Bấm **Dùng cho bài này**: app điền sẵn tên tạp chí, link trang chủ và lưu thông tin tạp chí kèm bài (thẻ thông tin hiện trong form bài). Có thể tick **Ghi APC vào phí nộp** và nhập tỉ giá để quy APC ra đồng.
-- Xuất Excel có thêm cột ISSN và Nhà xuất bản.
+- **Thời gian xử lý & tỉ lệ chấp nhận** (trong kết quả tra và trong thẻ tạp chí của bài): ngày tới quyết định đầu tiên (first decision), ngày tới phản biện đầu tiên (first review), ngày từ nộp tới chấp nhận, ngày từ chấp nhận tới đăng, tỉ lệ chấp nhận (%).
+  - Nút **Ước tính từ Crossref** tính trung vị “từ nộp tới chấp nhận” và “từ chấp nhận tới đăng” từ ngày nhận / ngày chấp nhận / ngày đăng của tối đa 100 bài mới nhất (chỉ gửi ISSN đi). Chỉ có kết quả khi nhà xuất bản công bố các ngày này (nhiều tạp chí Springer, Taylor & Francis có; Elsevier thường không).
+  - Quyết định đầu tiên, phản biện đầu tiên và tỉ lệ chấp nhận không có trong dữ liệu mở: lấy từ trang tạp chí (mục Journal metrics / Insights) rồi nhập vào. Số đã nhập được dùng lại khi tra lại tạp chí cùng ISSN.
+- Xuất Excel có thêm cột ISSN, Nhà xuất bản và các số liệu thời gian ở trên.
 
 Về dữ liệu: chỉ chữ bạn gõ ở ô tra cứu được gửi tới OpenAlex / Crossref, và chỉ khi bạn bấm Tra. Không gửi tên bài, người tham gia hay dữ liệu bài nào. Ở chế độ dùng chung, thông tin tạp chí gắn vào bài được mã hóa như các ô khác. Phí và quy định có thể đã đổi: luôn đọc trang chính thức của tạp chí trước khi nộp. OpenAlex cho tra miễn phí không cần khóa, giới hạn khoảng 100 lần tra theo tên mỗi ngày cho mỗi mạng (tra theo ISSN không tính).
 
