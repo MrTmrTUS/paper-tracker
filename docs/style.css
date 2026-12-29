@@ -346,10 +346,13 @@ h3 { color: var(--muted); font-weight: 600; font-size: 11.5px; letter-spacing: .
 .menu-item:hover, .menu-item:focus-visible { background: var(--tint); outline: none; }
 
 /* khu số liệu: lưới 12 cột, thẻ mục tiêu 4 cột, 2 hàng × 3 thẻ ở 8 cột */
-.bento { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; }
+.wrap { grid-template-columns: minmax(0, 1fr); }
+.wrap > *, .bento > *, .mid > *, .kpis > * { min-width: 0; }
+.bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; }
 .bento .hero { grid-column: span 4; }
 .bento .kpis { grid-column: span 8; display: grid; gap: 14px; align-content: stretch; }
-.kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+.kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; }
+.kpi-row > * { min-width: 0; }
 .kpi-progress .stat { border-top: 3px solid var(--navy); }
 .kpi-money .stat { border-top: 3px solid var(--brass); }
 .stat h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -372,7 +375,7 @@ body.no-finance .bento .kpis { align-content: center; }
 @media (max-width: 560px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
 
 /* hàng giữa 7 : 5 */
-.mid { display: grid; grid-template-columns: 7fr 5fr; gap: 14px; align-items: stretch; }
+.mid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px; align-items: stretch; }
 @media (max-width: 900px) { .mid { grid-template-columns: 1fr; } }
 .year .card-head { align-items: baseline; }
 .year-grid { position: relative; grid-template-columns: repeat(12, 1fr); gap: 4px; padding-top: 6px; }
@@ -408,6 +411,8 @@ body.no-finance .bento .kpis { align-content: center; }
 .due-list li.due-empty::before { content: ""; width: 34px; height: 34px; margin-bottom: 10px; border-radius: 50%; border: 1.5px solid var(--brass); background: radial-gradient(circle, var(--brass) 0 2.5px, transparent 3px), linear-gradient(var(--brass), var(--brass)) center / 2px 60% no-repeat; }
 .due-list:has(.due-empty) { flex: 1; display: flex; }
 .remind-box { border-top: 3px solid var(--brass); margin-top: 0; padding-top: 16px; }
+.remind-list li > * { min-width: 0; }
+.remind-list textarea { min-width: 0; }
 
 /* bảng */
 .table-wrap { border: 1px solid var(--line); border-radius: 10px; }
@@ -430,3 +435,7 @@ tbody tr:last-child td { border-bottom: none; }
 .auth-logo { display: block; width: 200px; height: auto; margin: 0 auto; }
 .slogan { text-align: center; font-family: var(--serif); font-style: italic; color: var(--brass); font-size: 13px; margin: -4px 0 8px !important; }
 .auth-card h2 { text-align: center; }
+.wrap { max-width: 1360px; }
+.title-cell { min-width: 220px; max-width: 320px; }
+.people-cell { max-width: 170px; }
+td, th { padding-left: 9px; padding-right: 9px; }
