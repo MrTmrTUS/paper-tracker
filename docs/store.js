@@ -232,6 +232,82 @@
   }
 
 
+
+  /* ---------------- Mã hóa đầu-cuối (AES-256-GCM, khóa từ mật khẩu nhóm) ----------------
+   * - Khóa dữ liệu (DEK) ngẫu nhiên 256 bit, chỉ tồn tại trên máy thành viên.
+   * - DEK được "bọc" bằng khóa suy ra từ mật khẩu nhóm (PBKDF2-SHA256) rồi lưu ở paper_vault.
+   * - Trên máy, DEK giữ dạng không xuất được (non-extractable) trong IndexedDB; đăng xuất là xóa.
+   */
+  const VAULT_ITERATIONS = 600000;
+  const KEY_CHECK_TEXT = "paper-tracker-key-ok";
+  const MIN_GROUP_PASS = 10;
+  // Tạo khi cần, để trình duyệt cũ vẫn chạy được bản cá nhân.
+  const te = { encode: (x) => new global.TextEncoder().encode(x) };
+  const td = { decode: (x) => new global.TextDecoder().decode(x) };
+  const subtle = () => {
+    const c = global.crypto && global.crypto.subtle;
+    if (!c) throw new ValidationError("Trình duyệt này không hỗ trợ mã hóa (cần mở bằng https).");
+    return c;
+  };
+  function b64(bytes) {
+    const u = new Uint8Array(bytes);
+    let s = "";
+    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function unb64(str) {
+    const bin = atob(str);
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+  const randomBytes = (n) => global.crypto.getRandomValues(new Uint8Array(n));
+
+  async function deriveKek(pass, saltB64, iterations) {
+    const base = await subtle().importKey("raw", te.encode(String(pass).normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
+    return subtle().deriveKey({ name: "PBKDF2", salt: unb64(saltB64), iterations, hash: "SHA-256" },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function seal(key, bytes, aad) {
+    const iv = randomBytes(12);
+    const ct = await subtle().encrypt({ name: "AES-GCM", iv, additionalData: te.encode(aad) }, key, bytes);
+    return `v1.${b64(iv)}.${b64(ct)}`;
+  }
+  async function unseal(key, str, aad) {
+    const parts = String(str || "").split(".");
+    if (parts.length !== 3 || parts[0] !== "v1") throw new Error("bad payload");
+    const pt = await subtle().decrypt({ name: "AES-GCM", iv: unb64(parts[1]), additionalData: te.encode(aad) }, key, unb64(parts[2]));
+    return new Uint8Array(pt);
+  }
+  const importDek = (raw) => subtle().importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  const sealJson = async (key, obj, aad) => seal(key, te.encode(JSON.stringify(obj)), aad);
+  const unsealJson = async (key, str, aad) => JSON.parse(td.decode(await unseal(key, str, aad)));
+
+  /* Lưu khóa (CryptoKey không xuất được) trong IndexedDB của trình duyệt. */
+  const keyDb = {
+    _open() {
+      return new Promise((resolve, reject) => {
+        if (!global.indexedDB) return reject(new Error("no idb"));
+        const req = global.indexedDB.open("paper-tracker", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("keys");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    },
+    async _tx(mode, fn) {
+      const db = await this._open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction("keys", mode);
+        const req = fn(tx.objectStore("keys"));
+        tx.oncomplete = () => { db.close(); resolve(req && req.result); };
+        tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+      });
+    },
+    get(id) { return this._tx("readonly", (st) => st.get(id)).catch(() => null); },
+    put(id, key) { return this._tx("readwrite", (st) => st.put(key, id)).catch(() => null); },
+    clear() { return this._tx("readwrite", (st) => st.clear()).catch(() => null); },
+  };
+
   /* ---------------- Dùng chung qua Supabase ---------------- */
   const SESSION_KEY = "paper-tracker-session";
 
@@ -261,6 +337,8 @@
       this.key = String(cfg.supabaseAnonKey);
       this.session = null;
       this.me = null; // dòng trong bảng members của người đang đăng nhập
+      this.vault = null; // dòng paper_vault (khóa đã bọc)
+      this.dek = null; // khóa dữ liệu đã mở trên máy này
       try { this.session = JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch (e) { this.session = null; }
     }
     redirectUrl() {
@@ -280,7 +358,9 @@
     _clearSession() {
       this.session = null;
       this.me = null;
+      this.dek = null;
       localStorage.removeItem(SESSION_KEY);
+      keyDb.clear();
     }
     /* Link trong email (xác nhận, đặt lại mật khẩu) trả về #access_token=... */
     async consumeRedirect() {
@@ -371,37 +451,148 @@
     async info() {
       return { storage: "cloud", email: this.session && this.session.email, role: this.me && this.me.role };
     }
+    /* ---- mật khẩu nhóm ---- */
+    _keyId() {
+      return `${this.url}|${this.vault ? this.vault.salt : ""}`;
+    }
+    async loadVault() {
+      const rows = await this._rest("GET", "paper_vault?select=*&id=eq.1");
+      this.vault = rows && rows[0] ? rows[0] : null;
+      return this.vault;
+    }
+    /* Mở khóa bằng khóa đã lưu trên máy (nếu còn đúng với nhóm hiện tại). */
+    async tryCachedKey() {
+      if (!this.vault) return false;
+      const key = await keyDb.get(this._keyId());
+      if (!key) return false;
+      try {
+        const txt = td.decode(await unseal(key, this.vault.key_check, "pt1:check"));
+        if (txt !== KEY_CHECK_TEXT) return false;
+        this.dek = key;
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+    async _unwrapRaw(pass) {
+      const kek = await deriveKek(pass, this.vault.salt, this.vault.iterations);
+      try {
+        return await unseal(kek, this.vault.wrapped_key, "pt1:vault");
+      } catch (e) {
+        throw new ValidationError("Mật khẩu nhóm không đúng.");
+      }
+    }
+    async unlock(pass) {
+      await this.loadVault();
+      if (!this.vault) throw new ValidationError("Nhóm chưa có mật khẩu nhóm.");
+      const raw = await this._unwrapRaw(pass);
+      this.dek = await importDek(raw);
+      raw.fill(0);
+      await keyDb.put(this._keyId(), this.dek);
+    }
+    async createVault(pass) {
+      if (String(pass).length < MIN_GROUP_PASS) throw new ValidationError(`Mật khẩu nhóm cần ít nhất ${MIN_GROUP_PASS} ký tự.`);
+      await this.loadVault();
+      if (this.vault) throw new ValidationError("Nhóm đã có mật khẩu nhóm. Hãy nhập mật khẩu đó.");
+      const raw = randomBytes(32);
+      const salt = b64(randomBytes(16));
+      const kek = await deriveKek(pass, salt, VAULT_ITERATIONS);
+      const dek = await importDek(raw);
+      const row = {
+        id: 1, salt, iterations: VAULT_ITERATIONS,
+        wrapped_key: await seal(kek, raw, "pt1:vault"),
+        key_check: await seal(dek, te.encode(KEY_CHECK_TEXT), "pt1:check"),
+      };
+      raw.fill(0);
+      const out = await this._rest("POST", "paper_vault", row, "return=representation");
+      this.vault = out[0];
+      this.dek = dek;
+      await keyDb.put(this._keyId(), dek);
+    }
+    /* Đổi mật khẩu nhóm: bọc lại cùng khóa dữ liệu, không phải mã hóa lại dữ liệu. */
+    async changeGroupPassword(oldPass, newPass) {
+      if (String(newPass).length < MIN_GROUP_PASS) throw new ValidationError(`Mật khẩu nhóm cần ít nhất ${MIN_GROUP_PASS} ký tự.`);
+      await this.loadVault();
+      const raw = await this._unwrapRaw(oldPass);
+      const salt = b64(randomBytes(16));
+      const kek = await deriveKek(newPass, salt, VAULT_ITERATIONS);
+      const patch = { salt, iterations: VAULT_ITERATIONS, wrapped_key: await seal(kek, raw, "pt1:vault") };
+      raw.fill(0);
+      const out = await this._rest("PATCH", "paper_vault?id=eq.1", patch, "return=representation");
+      if (!out || !out.length) throw new ValidationError("Chỉ quản trị đổi được mật khẩu nhóm.");
+      this.vault = out[0];
+      await keyDb.clear();
+      await keyDb.put(this._keyId(), this.dek);
+    }
+    _needKey() {
+      if (!this.dek) throw new ValidationError("Cần nhập mật khẩu nhóm trước.");
+      return this.dek;
+    }
+    async _openArticle(r) {
+      const data = await unsealJson(this._needKey(), r.payload, "pt1:article");
+      return {
+        ...data,
+        participants: Array.isArray(data.participants) ? data.participants : [],
+        id: r.id, created_by: r.created_by, updated_by: r.updated_by, created_at: r.created_at, updated_at: r.updated_at,
+      };
+    }
+
+    /* ---- dữ liệu (mã hóa trước khi gửi, giải mã sau khi nhận) ---- */
     async listArticles() {
-      const rows = await this._rest("GET", "articles?select=*&order=goal_month.desc,id.desc");
-      return sortArticles(rows.map((r) => ({ ...r, participants: Array.isArray(r.participants) ? r.participants : [] })));
+      this._needKey();
+      const rows = await this._rest("GET", "paper_articles?select=*&order=id.desc");
+      const out = [];
+      this.unreadable = 0;
+      for (const r of rows) {
+        try { out.push(await this._openArticle(r)); } catch (e) { this.unreadable++; }
+      }
+      return sortArticles(out);
     }
     async saveArticle(data, id) {
       const clean = cleanArticle(data);
+      const body = { payload: await sealJson(this._needKey(), clean, "pt1:article") };
       const rows = id
-        ? await this._rest("PATCH", `articles?id=eq.${Number(id)}`, clean, "return=representation")
-        : await this._rest("POST", "articles", clean, "return=representation");
+        ? await this._rest("PATCH", `paper_articles?id=eq.${Number(id)}`, body, "return=representation")
+        : await this._rest("POST", "paper_articles", body, "return=representation");
       if (!rows || !rows.length) throw new ValidationError("Không lưu được (có thể bài đã bị người khác xóa).");
-      return rows[0];
+      return this._openArticle(rows[0]);
     }
     async deleteArticle(id) {
-      await this._rest("DELETE", `articles?id=eq.${Number(id)}`);
+      await this._rest("DELETE", `paper_articles?id=eq.${Number(id)}`);
     }
     async listGoals() {
-      return this._rest("GET", "goals?select=month,target_count,note&order=month");
+      const key = this._needKey();
+      const rows = await this._rest("GET", "paper_goals?select=*&order=month");
+      const out = [];
+      for (const r of rows) {
+        try {
+          const g = await unsealJson(key, r.payload, "pt1:goal:" + r.month);
+          out.push({ month: r.month, target_count: toInt(g.target_count, "Số bài"), note: String(g.note || "") });
+        } catch (e) { /* bỏ qua dòng không giải mã được */ }
+      }
+      return out;
+    }
+    async _goalRow(g) {
+      const target_count = toInt(g.target_count, "Số bài mục tiêu");
+      const note = String(g.note ?? "").trim().slice(0, 500);
+      return { month: g.month, payload: await sealJson(this._needKey(), { target_count, note }, "pt1:goal:" + g.month) };
     }
     async setGoal(month, data) {
       if (!MONTH_RE.test(month)) throw new ValidationError("Tháng không hợp lệ (dạng YYYY-MM).");
-      const row = { month, target_count: toInt(data.target_count, "Số bài mục tiêu"), note: String(data.note ?? "").trim().slice(0, 500) };
-      const out = await this._rest("POST", "goals?on_conflict=month", row, "resolution=merge-duplicates,return=representation");
-      return out[0];
+      const row = await this._goalRow({ month, ...data });
+      await this._rest("POST", "paper_goals?on_conflict=month", row, "resolution=merge-duplicates,return=minimal");
+      return { month, target_count: toInt(data.target_count, "Số bài mục tiêu"), note: String(data.note ?? "").trim().slice(0, 500) };
     }
     /* Dữ liệu dùng chung: khôi phục = THÊM bài từ tệp vào, không xóa dữ liệu của nhóm. */
     async replaceAll(backup) {
       const { articles, goals } = parseBackup(backup);
-      const rows = articles.map(cleanArticle);
-      if (rows.length) await this._rest("POST", "articles", rows, "return=minimal");
-      const goalRows = goals.map((g) => ({ month: g.month, target_count: toInt(g.target_count, "Số bài mục tiêu"), note: String(g.note ?? "").slice(0, 500) }));
-      if (goalRows.length) await this._rest("POST", "goals?on_conflict=month", goalRows, "resolution=merge-duplicates,return=minimal");
+      const key = this._needKey();
+      const rows = [];
+      for (const a of articles) rows.push({ payload: await sealJson(key, cleanArticle(a), "pt1:article") });
+      if (rows.length) await this._rest("POST", "paper_articles", rows, "return=minimal");
+      const goalRows = [];
+      for (const g of goals) goalRows.push(await this._goalRow(g));
+      if (goalRows.length) await this._rest("POST", "paper_goals?on_conflict=month", goalRows, "resolution=merge-duplicates,return=minimal");
       return { articles: rows.length, goals: goalRows.length };
     }
     async listMembers() {
@@ -459,6 +650,6 @@
 
   global.PaperStore = {
     STATUSES, SUBMITTED, ACCEPTED, MONTH_RE, ValidationError,
-    cleanArticle, totals, toInt, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey,
+    cleanArticle, totals, toInt, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey, MIN_GROUP_PASS,
   };
 })(typeof window !== "undefined" ? window : globalThis);

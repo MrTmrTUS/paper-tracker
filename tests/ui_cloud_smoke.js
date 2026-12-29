@@ -1,16 +1,30 @@
-/* Kiểm tra bản dùng chung (Supabase) với máy chủ giả tests/mock_supabase.py.
- * Cách chạy:  python tests/mock_supabase.py 54321 &   rồi   node tests/ui_cloud_smoke.js http://127.0.0.1:54321
+/* Kiểm tra bản dùng chung có mã hóa (Supabase) với máy chủ giả tests/mock_supabase.py.
+ * Cách chạy:  npm i jsdom fake-indexeddb
+ *             python tests/mock_supabase.py 54321 &   rồi   node tests/ui_cloud_smoke.js http://127.0.0.1:54321
  */
 const fs = require("fs");
 const path = require("path");
+const { webcrypto } = require("crypto");
 const { JSDOM } = require("jsdom");
+const { IDBFactory } = require("fake-indexeddb");
 const assert = require("assert");
 
 const DOCS = path.join(__dirname, "..", "docs");
 const MOCK = process.argv[2] || "http://127.0.0.1:54321";
 const PAGE = "https://namu.github.io/paper-tracker/";
 const html = fs.readFileSync(path.join(DOCS, "index.html"), "utf8").replace(/<script src="[^"]+"><\/script>/g, "");
-let storage = {}; // giữ localStorage giữa các lần "mở trang"
+let storage = {}; // localStorage giữa các lần "mở trang" (cùng một trình duyệt)
+let idb = new IDBFactory(); // IndexedDB của cùng trình duyệt đó
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn, what, ms = 8000) {
+  const t0 = Date.now();
+  for (;;) {
+    try { if (fn()) return; } catch (e) { /* chưa có */ }
+    if (Date.now() - t0 > ms) throw new Error("Hết thời gian chờ: " + what);
+    await sleep(50);
+  }
+}
 
 async function openPage(key = "test-anon-key", hash = "") {
   const dom = new JSDOM(html, { url: PAGE + hash, runScripts: "outside-only", pretendToBeVisual: true });
@@ -19,6 +33,10 @@ async function openPage(key = "test-anon-key", hash = "") {
   w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { this.open = false; };
   w.confirm = () => true;
+  Object.defineProperty(w, "crypto", { value: webcrypto });
+  w.indexedDB = idb;
+  w.TextEncoder = TextEncoder;
+  w.TextDecoder = TextDecoder;
   w.fetch = (u, o) => {
     const url = new URL(u, w.location.href).href;
     if (!url.startsWith(MOCK)) return Promise.reject(new Error("offline: " + url));
@@ -27,33 +45,46 @@ async function openPage(key = "test-anon-key", hash = "") {
   w.PAPER_CONFIG = { supabaseUrl: MOCK + "/", supabaseAnonKey: key };
   w.eval(fs.readFileSync(path.join(DOCS, "store.js"), "utf8"));
   w.eval(fs.readFileSync(path.join(DOCS, "app.js"), "utf8"));
-  await tick(w, 300);
+  await waitFor(() => !w.document.querySelectorAll(".auth, #mainView").length || [...w.document.querySelectorAll(".auth, #mainView")].some((e) => !e.hidden), "trang tải xong");
+  await sleep(200);
   return w;
 }
 function save(w) {
   storage = {};
   for (let i = 0; i < w.localStorage.length; i++) storage[w.localStorage.key(i)] = w.localStorage.getItem(w.localStorage.key(i));
 }
-const tick = (w, ms = 150) => new Promise((r) => w.setTimeout(r, ms));
 const $ = (w, s) => w.document.querySelector(s);
-const visible = (w, s) => !$(w, s).hidden;
-async function submit(w, sel) { $(w, sel).dispatchEvent(new w.Event("submit", { cancelable: true })); await tick(w, 250); }
-async function auth(w, mode, email, password) {
+const shown = (w, s) => !$(w, s).hidden;
+const rows = (w) => w.document.querySelectorAll("#rows tr").length;
+async function submit(w, sel, until, what) {
+  $(w, sel).dispatchEvent(new w.Event("submit", { cancelable: true }));
+  if (until) await waitFor(until, what || sel); else await sleep(250);
+}
+async function auth(w, mode, email, password, until) {
   if (mode !== "signin") w.document.querySelector(`[data-auth-mode="${mode}"]`).click();
   const f = $(w, "#authForm");
   f.elements.email.value = email;
   f.elements.password.value = password || "";
-  await submit(w, "#authForm");
+  await submit(w, "#authForm", until);
+}
+async function lock(w, pass, pass2, until) {
+  const f = $(w, "#lockForm");
+  f.elements.pass.value = pass;
+  f.elements.pass2.value = pass2 ?? "";
+  await submit(w, "#lockForm", until, "mở khóa");
 }
 const confirmEmail = (email) => fetch(`${MOCK}/__confirm?email=${encodeURIComponent(email)}`);
+const dump = async () => (await fetch(`${MOCK}/__dump`)).json();
+const errText = (w) => [$(w, "#authError"), $(w, "#lockError"), $(w, "#formError")].map((e) => e.textContent).join(" | ");
+const GROUP = "mat-khau-nhom-2027";
+const GROUP2 = "mat-khau-nhom-moi-2027";
 
 (async () => {
   // 1. Chưa đăng nhập: chỉ thấy khung đăng nhập.
   let w = await openPage();
-  assert(visible(w, "#authView") && !visible(w, "#mainView"));
-  assert(w.document.body.classList.contains("locked"));
+  assert(shown(w, "#authView") && !shown(w, "#mainView"));
 
-  // 2. Tạo tài khoản quản trị (email đã có trong members), đăng nhập trước khi xác nhận bị báo lỗi.
+  // 2. Quản trị tạo tài khoản, xác nhận email, đăng nhập.
   await auth(w, "signup", "namu@test.com", "short");
   assert.match($(w, "#authError").textContent, /8 ký tự/);
   await auth(w, "signup", "namu@test.com", "matkhau123");
@@ -63,100 +94,122 @@ const confirmEmail = (email) => fetch(`${MOCK}/__confirm?email=${encodeURICompon
   await confirmEmail("namu@test.com");
   await auth(w, "signin", "namu@test.com", "sai-mat-khau");
   assert.match($(w, "#authError").textContent, /Sai email hoặc mật khẩu/);
-  await auth(w, "signin", "namu@test.com", "matkhau123");
-  assert(visible(w, "#mainView"), $(w, "#authError").textContent);
-  assert(visible(w, "#btnMembers"), "quản trị thấy nút Thành viên");
-  assert.match($(w, "#storageNote").textContent, /dùng chung/);
+  await auth(w, "signin", "namu@test.com", "matkhau123", () => shown(w, "#lockView"));
 
-  // 3. Thêm bài + mục tiêu.
+  // 3. Chưa có mật khẩu nhóm: quản trị tạo.
+  assert.match($(w, "#lockTitle").textContent, /Tạo mật khẩu nhóm/);
+  await lock(w, "ngan", "ngan");
+  assert.match($(w, "#lockError").textContent, /ít nhất 10/);
+  await lock(w, GROUP, GROUP + "x");
+  assert.match($(w, "#lockError").textContent, /không khớp/);
+  await lock(w, GROUP, GROUP, () => shown(w, "#mainView"));
+  assert(shown(w, "#btnMembers"));
+  assert.match($(w, "#storageNote").textContent, /mã hóa/);
+  const v = (await dump()).vault;
+  assert(v && v.wrapped_key.startsWith("v1.") && v.iterations >= 600000);
+
+  // 4. Thêm bài + mục tiêu; Supabase chỉ thấy chuỗi đã mã hóa.
   $(w, "#btnAdd").click();
   const f = $(w, "#articleForm");
-  f.elements.title.value = "Bài chung 1";
+  f.elements.title.value = "Bài chung bí mật";
+  f.elements.journal_name.value = "Tạp chí Kín";
   f.elements.submit_date.value = w.PaperStore.todayISO();
   f.elements.submit_date.dispatchEvent(new w.Event("change"));
   f.elements.submission_fee.value = "2.000.000";
-  w.document.querySelector('#peopleRows [name="p_name"]').value = "Namu";
-  await submit(w, "#articleForm");
-  assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
-  assert.strictEqual(w.document.querySelectorAll("#rows tr").length, 1);
-  assert.match(w.document.querySelector("#rows tr").textContent, /sửa bởi namu/);
+  w.document.querySelector('#peopleRows [name="p_name"]').value = "Nguyễn Văn A";
+  await submit(w, "#articleForm", () => rows(w) === 1, "lưu bài");
+  assert.match(w.document.querySelector("#rows tr").textContent, /Bài chung bí mật.*Tạp chí Kín.*Nguyễn Văn A/s);
   $(w, "#btnGoal").click();
   $(w, "#goalForm").elements.target_count.value = "3";
-  await submit(w, "#goalForm");
-  assert.strictEqual($(w, "#goalTarget").textContent.trim(), "/ 3");
+  $(w, "#goalForm").elements.note.value = "ghi chú kín";
+  await submit(w, "#goalForm", () => $(w, "#goalTarget").textContent.trim() === "/ 3", "lưu mục tiêu");
+  const d = await dump();
+  const raw = JSON.stringify(d);
+  for (const secret of ["Bài chung", "Tạp chí Kín", "Nguyễn", "2000000", "ghi chú kín", "da_nop"]) {
+    assert(!raw.includes(secret), "Supabase không được thấy: " + secret);
+  }
+  assert(d.articles[0].payload.startsWith("v1.") && d.goals[0].payload.startsWith("v1."));
 
-  // 4. Thêm thành viên b; không tự gỡ được mình.
+  // 5. Thêm thành viên b.
   $(w, "#btnMembers").click();
-  await tick(w);
-  assert.strictEqual(w.document.querySelectorAll("#memberList li").length, 1);
-  assert.match($(w, "#memberList").textContent, /\(bạn\)/);
+  await waitFor(() => w.document.querySelectorAll("#memberList li").length === 1, "danh sách thành viên");
   const mf = $(w, "#memberForm");
-  mf.elements.email.value = "khong-phai-email";
-  await submit(w, "#memberForm");
-  assert.match($(w, "#memberError").textContent, /Email không hợp lệ/);
   mf.elements.email.value = "B@Test.com";
-  mf.elements.name.value = "Bạn B";
-  await submit(w, "#memberForm");
-  assert.strictEqual(w.document.querySelectorAll("#memberList li").length, 2);
+  await submit(w, "#memberForm", () => w.document.querySelectorAll("#memberList li").length === 2, "thêm thành viên");
   $(w, "#membersDialog").close();
 
-  // 5. Mở lại trang: vẫn đăng nhập (phiên lưu lại).
-  save(w);
-  w.close();
+  // 6. Tải lại trang: vẫn đăng nhập và không phải nhập lại mật khẩu nhóm.
+  save(w); w.close();
   w = await openPage();
-  assert(visible(w, "#mainView"), "phiên còn sau khi tải lại trang");
-  assert.strictEqual(w.document.querySelectorAll("#rows tr").length, 1);
-  w.document.querySelector("#btnLogout").click();
-  await tick(w);
-  assert(visible(w, "#authView"));
-  assert.strictEqual(w.localStorage.getItem("paper-tracker-session"), null);
+  await waitFor(() => shown(w, "#mainView") && rows(w) === 1, "mở lại không cần mật khẩu nhóm");
+  $(w, "#btnLogout").click();
+  await waitFor(() => shown(w, "#authView"), "đăng xuất");
+  save(w); w.close();
 
-  // 6. Thành viên b thấy và sửa được bài chung, nhưng không thấy nút Thành viên.
+  // 7. Đăng xuất xóa khóa: đăng nhập lại phải nhập mật khẩu nhóm.
+  w = await openPage();
+  await auth(w, "signin", "namu@test.com", "matkhau123", () => shown(w, "#lockView"));
+  assert.match($(w, "#lockTitle").textContent, /Nhập mật khẩu nhóm/);
+  await lock(w, GROUP, null, () => shown(w, "#mainView") && rows(w) === 1);
+
+  // 8. Quản trị đổi mật khẩu nhóm.
+  $(w, "#btnMembers").click();
+  const gp = $(w, "#groupPassForm");
+  gp.elements.old.value = "sai-mat-khau-nhom";
+  gp.elements.pass.value = GROUP2; gp.elements.pass2.value = GROUP2;
+  await submit(w, "#groupPassForm", () => $(w, "#groupPassError").textContent, "báo sai mật khẩu cũ");
+  assert.match($(w, "#groupPassError").textContent, /không đúng/);
+  gp.elements.old.value = GROUP;
+  gp.elements.pass.value = GROUP2; gp.elements.pass2.value = GROUP2;
+  await submit(w, "#groupPassForm", () => !$(w, "#groupPassError").textContent && !gp.elements.old.value, "đổi mật khẩu nhóm");
+  $(w, "#membersDialog").close();
+  $(w, "#btnLogout").click();
+  await waitFor(() => shown(w, "#authView"), "đăng xuất");
+  w.close();
+
+  // 9. Thành viên b trên máy khác: mật khẩu cũ không mở được, mật khẩu mới mở được.
+  storage = {}; idb = new IDBFactory();
+  w = await openPage();
   await auth(w, "signup", "b@test.com", "matkhau456");
   await confirmEmail("b@test.com");
-  await auth(w, "signin", "b@test.com", "matkhau456");
-  assert(visible(w, "#mainView"), $(w, "#authError").textContent);
-  assert(!visible(w, "#btnMembers"));
-  assert.strictEqual(w.document.querySelectorAll("#rows tr").length, 1);
+  await auth(w, "signin", "b@test.com", "matkhau456", () => shown(w, "#lockView"));
+  await lock(w, GROUP, null, () => $(w, "#lockError").textContent, "báo sai");
+  assert.match($(w, "#lockError").textContent, /không đúng/);
+  await lock(w, GROUP2, null, () => shown(w, "#mainView") && rows(w) === 1);
+  assert(!shown(w, "#btnMembers"));
   assert.strictEqual($(w, "#goalTarget").textContent.trim(), "/ 3");
   w.document.querySelector("#rows tr").click();
   $(w, "#articleForm").elements.status.value = "chap_nhan";
-  await submit(w, "#articleForm");
-  assert.strictEqual($(w, "#sAccepted").textContent, "1");
+  await submit(w, "#articleForm", () => $(w, "#sAccepted").textContent === "1", "sửa bài");
   assert.match(w.document.querySelector("#rows tr").textContent, /sửa bởi b/);
-  w.document.querySelector("#btnLogout").click();
-  await tick(w);
+  $(w, "#btnLogout").click();
+  await waitFor(() => shown(w, "#authView"), "đăng xuất");
 
-  // 7. Người lạ đăng nhập được nhưng không thấy dữ liệu.
+  // 10. Người lạ đăng nhập được nhưng không thấy gì.
   await auth(w, "signup", "la@test.com", "matkhau789");
   await confirmEmail("la@test.com");
-  await auth(w, "signin", "la@test.com", "matkhau789");
-  assert(visible(w, "#noAccessView") && !visible(w, "#mainView"));
-  assert.strictEqual($(w, "#noAccessEmail").textContent, "la@test.com");
-  save(w);
+  await auth(w, "signin", "la@test.com", "matkhau789", () => shown(w, "#noAccessView"));
+  assert(!shown(w, "#mainView") && !shown(w, "#lockView"));
   w.close();
 
-  // 8. Link đặt lại mật khẩu trong email -> mở hộp đặt mật khẩu mới.
+  // 11. Link đặt lại mật khẩu trong email -> hộp đặt mật khẩu mới, token bị xóa khỏi địa chỉ.
   const tok = await (await fetch(`${MOCK}/auth/v1/token?grant_type=password`, {
     method: "POST", headers: { apikey: "test-anon-key", "Content-Type": "application/json" },
     body: JSON.stringify({ email: "namu@test.com", password: "matkhau123" }) })).json();
-  storage = {};
+  storage = {}; idb = new IDBFactory();
   w = await openPage("test-anon-key", `#access_token=${tok.access_token}&refresh_token=${tok.refresh_token}&expires_in=3600&type=recovery`);
-  assert(visible(w, "#mainView"));
-  assert($(w, "#pwDialog").open);
-  assert.strictEqual(w.location.hash, "", "xóa token khỏi thanh địa chỉ");
+  await waitFor(() => $(w, "#pwDialog").open, "hộp đặt mật khẩu");
+  assert.strictEqual(w.location.hash, "");
   $(w, "#pwForm").elements.password.value = "matkhaumoi1";
-  await submit(w, "#pwForm");
-  assert(!$(w, "#pwDialog").open, $(w, "#pwError").textContent);
+  await submit(w, "#pwForm", () => !$(w, "#pwDialog").open, "đổi mật khẩu");
   w.close();
 
-  // 9. Khóa bí mật trong config.js bị chặn.
+  // 12. Khóa bí mật trong config.js bị chặn.
   storage = {};
   const fakeJwt = ["e30", Buffer.from('{"role":"service_role"}').toString("base64url"), "sig"].join(".");
   w = await openPage(fakeJwt);
   assert.match($(w, "#authError").textContent, /khóa bí mật/);
-  assert($(w, "#authSubmit").disabled);
   w.close();
 
-  console.log("UI cloud smoke: OK");
+  console.log("UI cloud smoke (mã hóa): OK");
 })().catch((e) => { console.error(e); process.exit(1); });

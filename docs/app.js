@@ -265,6 +265,7 @@
       articles: state.articles, goals: Object.values(state.goals),
     };
     download(`sao-luu-bai-bao-${S.todayISO()}.json`, JSON.stringify(data, null, 2), "application/json");
+    if (state.store.kind === "cloud") toast("Tệp sao lưu chưa mã hóa. Hãy cất ở chỗ an toàn, đừng gửi lên mạng.", true);
   }
 
   async function importBackup(e) {
@@ -303,6 +304,7 @@
     }
     const name = state.view === "month" ? `bai-bao-${state.month}.csv` : "bai-bao-tat-ca.csv";
     download(name, "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");
+    if (state.store.kind === "cloud") toast("Tệp Excel chưa mã hóa. Hãy cất ở chỗ an toàn.", true);
   }
 
   /* ---------------- wire up ---------------- */
@@ -354,6 +356,7 @@
 
   function showView(name) {
     $("#authView").hidden = name !== "auth";
+    $("#lockView").hidden = name !== "lock";
     $("#noAccessView").hidden = name !== "noaccess";
     $("#mainView").hidden = name !== "main";
     document.body.classList.toggle("locked", name !== "main");
@@ -422,9 +425,86 @@
       $("#noAccessEmail").textContent = st.session.email;
       return showView("noaccess");
     }
+    try {
+      await st.loadVault();
+    } catch (err) {
+      toast("Không đọc được mật khẩu nhóm: " + err.message, true);
+      return;
+    }
+    if (!st.vault) return showLock(st.me.role === "admin" ? "create" : "wait");
+    if (!(await st.tryCachedKey())) return showLock("unlock");
     showView("main");
-    $("#storageNote").textContent = `Dữ liệu dùng chung của nhóm · ${st.me.role === "admin" ? "quản trị" : "thành viên"}`;
+    $("#storageNote").textContent = `Dữ liệu dùng chung, đã mã hóa · ${st.me.role === "admin" ? "quản trị" : "thành viên"}`;
     await reload();
+    if (st.unreadable) toast(`${st.unreadable} bài không mở được bằng mật khẩu nhóm hiện tại.`, true);
+  }
+
+  let lockMode = "unlock";
+  function showLock(mode) {
+    lockMode = mode;
+    const f = $("#lockForm");
+    f.reset();
+    $("#lockError").textContent = "";
+    $("#lockTitle").textContent = { unlock: "Nhập mật khẩu nhóm", create: "Tạo mật khẩu nhóm", wait: "Chưa có mật khẩu nhóm" }[mode];
+    const intro = $("#lockIntro");
+    if (mode === "create") {
+      intro.className = "small lock-warn";
+      intro.textContent = `Dữ liệu sẽ được mã hóa bằng mật khẩu này ngay trên máy trước khi lưu lên mạng. Ghi lại ở chỗ an toàn và báo cho thành viên. Nếu quên, không ai (kể cả nhà cung cấp) mở lại được dữ liệu. Ít nhất ${S.MIN_GROUP_PASS} ký tự.`;
+    } else if (mode === "wait") {
+      intro.className = "muted small";
+      intro.textContent = "Quản trị nhóm chưa tạo mật khẩu nhóm. Khi quản trị tạo xong, bấm Thử lại.";
+    } else {
+      intro.className = "muted small";
+      intro.textContent = "Dữ liệu của nhóm đã được mã hóa. Nhập mật khẩu nhóm (hỏi quản trị nếu chưa có). Mỗi máy chỉ cần nhập một lần.";
+    }
+    $("#lockPassLabel").hidden = mode === "wait";
+    $("#lockPass2Label").hidden = mode !== "create";
+    $("#lockSubmit").textContent = { unlock: "Mở khóa", create: "Tạo mật khẩu nhóm", wait: "Thử lại" }[mode];
+    showView("lock");
+    if (mode !== "wait") f.elements.pass.focus();
+  }
+
+  async function submitLock(e) {
+    e.preventDefault();
+    const st = state.store;
+    const f = $("#lockForm");
+    const btn = $("#lockSubmit");
+    $("#lockError").textContent = "";
+    btn.disabled = true;
+    try {
+      if (lockMode === "wait") return await enterCloud();
+      const pass = f.elements.pass.value;
+      if (!pass) throw new S.ValidationError("Nhập mật khẩu nhóm.");
+      if (lockMode === "create") {
+        if (pass !== f.elements.pass2.value) throw new S.ValidationError("Hai lần nhập không khớp.");
+        await st.createVault(pass);
+        toast("Đã tạo mật khẩu nhóm.");
+      } else {
+        btn.textContent = "Đang mở khóa…";
+        await st.unlock(pass);
+      }
+      f.reset();
+      await enterCloud();
+    } catch (err) {
+      $("#lockError").textContent = err.message || String(err);
+      if (lockMode === "unlock") btn.textContent = "Mở khóa";
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function changeGroupPass(e) {
+    e.preventDefault();
+    const f = $("#groupPassForm");
+    $("#groupPassError").textContent = "";
+    try {
+      if (f.elements.pass.value !== f.elements.pass2.value) throw new S.ValidationError("Hai lần nhập mật khẩu mới không khớp.");
+      await state.store.changeGroupPassword(f.elements.old.value, f.elements.pass.value);
+      f.reset();
+      toast("Đã đổi mật khẩu nhóm. Báo mật khẩu mới cho cả nhóm.");
+    } catch (err) {
+      $("#groupPassError").textContent = err.message;
+    }
   }
 
   async function logout() {
@@ -493,12 +573,15 @@
     document.querySelectorAll("[data-auth-mode]").forEach((b) => b.addEventListener("click", () => setAuthMode(b.dataset.authMode)));
     $("#btnLogout").addEventListener("click", logout);
     $("#btnLogout2").addEventListener("click", logout);
+    $("#btnLogout3").addEventListener("click", logout);
+    $("#lockForm").addEventListener("submit", submitLock);
+    $("#groupPassForm").addEventListener("submit", changeGroupPass);
     $("#btnRetryAccess").addEventListener("click", enterCloud);
     $("#btnMembers").addEventListener("click", openMembers);
     $("#memberForm").addEventListener("submit", addMember);
     $("#pwForm").addEventListener("submit", savePassword);
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && st.me) reload().catch(() => {});
+      if (document.visibilityState === "visible" && st.me && st.dek) reload().catch(() => {});
     });
     if (S.isSecretKey(st.key)) {
       showView("auth");

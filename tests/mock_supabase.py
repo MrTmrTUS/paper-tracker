@@ -21,6 +21,7 @@ refresh = {}      # refresh token -> email
 members = {"namu@test.com": {"email": "namu@test.com", "name": "Quản trị", "role": "admin"}}
 articles = {}
 goals = {}
+vault = {}
 ids = itertools.count(1)
 STATUSES = {"dang_viet", "da_nop", "phan_bien", "sua_bai", "chap_nhan", "da_dang", "tu_choi"}
 EXPIRES = int(sys.argv[2]) if len(sys.argv) > 2 else 3600
@@ -60,6 +61,8 @@ class H(BaseHTTPRequestHandler):
     def handle_any(self, method):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/__dump":
+            return self.send(200, {"articles": list(articles.values()), "goals": list(goals.values()), "vault": vault.get(1)})
         if u.path == "/__confirm":
             users[q["email"]]["confirmed"] = True
             return self.send(200, {})
@@ -114,17 +117,17 @@ class H(BaseHTTPRequestHandler):
             return self.send(401, {"code": "PGRST301", "message": "JWT expired"})
         member = me in members
         admin = member and members[me]["role"] == "admin"
-        store = {"members": members, "articles": articles, "goals": goals}.get(table)
+        store = {"members": members, "paper_articles": articles, "paper_goals": goals, "paper_vault": vault}.get(table)
         if store is None:
             return self.send(404, {"message": "no table"})
         filters = {k: unquote(v[3:]) for k, v in q.items() if v.startswith("eq.")}
-        keyname = {"members": "email", "articles": "id", "goals": "month"}[table]
+        keyname = {"members": "email", "paper_articles": "id", "paper_goals": "month", "paper_vault": "id"}[table]
 
         def match(row):
             return all(str(row.get(k)) == v for k, v in filters.items())
 
         visible = member  # RLS: chỉ thành viên thấy dữ liệu
-        writable = admin if table == "members" else member
+        writable = admin if table in ("members", "paper_vault") else member
         prefer = self.headers.get("Prefer", "")
         if method == "GET":
             rows = [r for r in store.values() if match(r)] if visible else []
@@ -142,15 +145,16 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"code": "42501", "message": f'new row violates row-level security policy for table "{table}"'})
         out = []
         for row in rows_in:
-            if table == "articles":
-                if not row.get("title") or row.get("status") not in STATUSES or not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", row.get("goal_month", "")):
-                    return self.send(400, {"code": "23514", "message": "new row violates check constraint"})
+            if table in ("paper_articles", "paper_goals") and not str(row.get("payload", "")).startswith("v1."):
+                return self.send(400, {"code": "23514", "message": "new row violates check constraint"})
+            if table == "paper_vault" and method == "POST" and 1 in vault:
+                return self.send(409, {"code": "23505", "message": "duplicate key value violates unique constraint"})
             if method == "POST":
-                if table == "articles":
+                if table == "paper_articles":
                     row = dict(row, id=next(ids), created_by=me, updated_by=me, created_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
                 else:
                     row = dict(store.get(row[keyname], {}), **row)
-                    if table == "goals":
+                    if table in ("paper_goals", "paper_vault"):
                         row["updated_by"] = me
                 store[row[keyname]] = row
                 out.append(row)

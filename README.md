@@ -6,7 +6,7 @@ Có 3 cách dùng, giao diện giống hệt nhau:
 
 | Cách dùng | Mở ở đâu | Dữ liệu lưu ở đâu |
 |---|---|---|
-| **Dùng chung cho nhóm** | https://mrtmrtus.github.io/paper-tracker/ (khi đã điền `docs/config.js`) | Supabase (cơ sở dữ liệu trên mạng, gói miễn phí). Mỗi người đăng nhập bằng email, chỉ thành viên được quản trị thêm vào mới xem được |
+| **Dùng chung cho nhóm** | https://mrtmrtus.github.io/paper-tracker/ (khi đã điền `docs/config.js`) | Supabase (cơ sở dữ liệu trên mạng, gói miễn phí), **đã mã hóa bằng mật khẩu nhóm**. Mỗi người đăng nhập bằng email, chỉ thành viên được quản trị thêm vào mới vào được |
 | **Bản web cá nhân** | Cùng link trên, khi `docs/config.js` để trống | Trong trình duyệt bạn đang dùng (localStorage) |
 | **Chạy trên máy** (Windows) | Bấm đúp `chay.bat` | Tệp `data\papers.db` (SQLite) cạnh app |
 
@@ -36,9 +36,29 @@ Làm một lần, khoảng 10 phút:
    - Tuyệt đối **không** dán khóa `service_role` hay `secret`: khóa đó bỏ qua mọi phân quyền. App sẽ từ chối chạy nếu thấy loại khóa này.
    - Khóa anon / publishable được thiết kế để nằm công khai trên web; dữ liệu được bảo vệ bằng phân quyền ở bước 2.
 5. **Đăng nhập lần đầu.** Mở link app, bấm **Tạo tài khoản** bằng đúng email ở bước 2, mở hộp thư bấm link xác nhận, rồi đăng nhập.
-6. **Thêm người khác.** Bấm **Thành viên** (góc trên), nhập email của từng người, chọn Thành viên hoặc Quản trị. Gửi link app cho họ; họ bấm **Tạo tài khoản** bằng đúng email đó.
+6. **Tạo mật khẩu nhóm.** Lần đầu quản trị đăng nhập, app yêu cầu tạo **mật khẩu nhóm** (ít nhất 10 ký tự). Đây là mật khẩu dùng để mã hóa dữ liệu, khác với mật khẩu đăng nhập. Ghi lại ở chỗ an toàn (ví dụ trình quản lý mật khẩu).
+7. **Thêm người khác.** Bấm **Thành viên** (góc trên), nhập email của từng người, chọn Thành viên hoặc Quản trị. Gửi link app cho họ; họ bấm **Tạo tài khoản** bằng đúng email đó. Báo mật khẩu nhóm cho họ qua kênh riêng (gặp trực tiếp, gọi điện), đừng gửi chung với link.
 
-Ai đăng nhập mà chưa có trong danh sách thành viên sẽ thấy thông báo “Chưa được thêm vào nhóm” và không xem được gì. Mọi thành viên đều xem, thêm, sửa, xóa được bài và mục tiêu chung; mỗi bài ghi lại ai sửa gần nhất. Chỉ quản trị thêm hoặc gỡ được thành viên.
+Ai đăng nhập mà chưa có trong danh sách thành viên sẽ thấy thông báo “Chưa được thêm vào nhóm” và không xem được gì. Mọi thành viên đều xem, thêm, sửa, xóa được bài và mục tiêu chung; mỗi bài ghi lại ai sửa gần nhất. Chỉ quản trị thêm hoặc gỡ được thành viên, và đổi được mật khẩu nhóm (trong hộp **Thành viên**).
+
+### Bảo mật dữ liệu
+
+Có 3 lớp bảo vệ:
+
+1. **Mã hóa ngay trên máy (đầu-cuối).** Tên bài, sản phẩm, tạp chí, link, trạng thái, ngày, người tham gia, chi phí, thưởng, thông tin và mục tiêu tháng đều được mã hóa trong trình duyệt bằng AES-256-GCM trước khi gửi đi. Supabase chỉ lưu chuỗi ký tự đã mã hóa; ai lấy được cả cơ sở dữ liệu (kể cả nhân viên nhà cung cấp) cũng không đọc được nếu không có mật khẩu nhóm.
+   - Khóa dữ liệu là một khóa ngẫu nhiên 256 bit, được “bọc” bằng khóa suy ra từ mật khẩu nhóm (PBKDF2-SHA256, 600.000 vòng). Mật khẩu nhóm không bao giờ được gửi đi.
+   - Trên mỗi máy, sau khi nhập mật khẩu nhóm một lần, khóa được giữ trong trình duyệt ở dạng không lấy ra được. Bấm **Đăng xuất** là khóa bị xóa khỏi máy.
+2. **Phân quyền trên máy chủ.** Chỉ email có trong danh sách thành viên mới đọc/ghi được (kể cả dữ liệu đã mã hóa). Người lạ, kể cả đã có tài khoản, không thấy gì.
+3. **Đường truyền HTTPS** giữa trình duyệt và Supabase.
+
+Những gì **không** được mã hóa (cần cho phân quyền và sắp xếp): email và tên thành viên, tháng nào có đặt mục tiêu, số lượng bài, thời điểm tạo/sửa và email người sửa.
+
+Lưu ý quan trọng:
+- **Quên mật khẩu nhóm là mất dữ liệu**: không ai, kể cả Supabase hay người viết app, mở lại được. Luôn giữ thêm bản **Sao lưu**.
+- Tệp **Sao lưu** và **Xuất Excel** tải về là dữ liệu **chưa mã hóa**. Cất ở chỗ an toàn, đừng gửi lên mạng công khai.
+- Đổi mật khẩu nhóm không phải mã hóa lại dữ liệu (chỉ bọc lại khóa). Người bị gỡ khỏi nhóm sẽ bị máy chủ chặn đọc dữ liệu ngay, dù họ còn nhớ mật khẩu nhóm.
+- Nên bật xác thực 2 lớp (2FA) cho tài khoản Supabase và GitHub của quản trị, và dùng mật khẩu đăng nhập mạnh.
+- Mã nguồn app công khai trên GitHub là bình thường: không có dữ liệu hay mật khẩu nào nằm trong repo.
 
 Lưu ý về gói miễn phí của Supabase:
 - Dự án không có ai dùng trong khoảng 1 tuần sẽ bị tạm dừng; vào trang Supabase bấm **Restore** là chạy lại, dữ liệu vẫn còn.
@@ -91,15 +111,15 @@ docs/             Giao diện web (GitHub Pages phục vụ thư mục này)
   store.js        Lớp dữ liệu: tự chọn SQLite (app.py) → Supabase (nếu có config) → trình duyệt
   app.js          Giao diện
 supabase/
-  setup.sql       Bảng, phân quyền (RLS) và quản trị đầu tiên cho bản dùng chung
+  setup.sql       Bảng (paper_vault, paper_articles, paper_goals, members), phân quyền (RLS), quản trị đầu tiên
 tests/
   test_app.py         Kiểm tra máy chủ:  py -m unittest discover -s tests
   ui_smoke.js         Kiểm tra giao diện bằng jsdom:  npm i jsdom && node tests/ui_smoke.js
   mock_supabase.py    Supabase giả để kiểm tra bản dùng chung
-  ui_cloud_smoke.js   py tests/mock_supabase.py 54321  rồi  node tests/ui_cloud_smoke.js
+  ui_cloud_smoke.js   npm i jsdom fake-indexeddb; py tests/mock_supabase.py 54321; node tests/ui_cloud_smoke.js
 ```
 
-Dữ liệu trong SQLite và Supabase có cùng các trường. SQLite: bảng `articles` (mỗi bài), `participants` (người tham gia của từng bài), `goals` (mục tiêu theo tháng), `meta` (phiên bản lược đồ). Bài đã có sẵn cột `journal_name` và `journal_url` để bản 2 tra trang tạp chí và tìm template.
+Dữ liệu trong SQLite và Supabase có cùng các trường (trên Supabase các trường nằm trong cột `payload` đã mã hóa). SQLite: bảng `articles` (mỗi bài), `participants` (người tham gia của từng bài), `goals` (mục tiêu theo tháng), `meta` (phiên bản lược đồ). Bài đã có sẵn cột `journal_name` và `journal_url` để bản 2 tra trang tạp chí và tìm template.
 
 ## Hướng phát triển (bản 2)
 

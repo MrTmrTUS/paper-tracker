@@ -184,3 +184,7 @@ dialog form { display: grid; gap: 0; max-height: 90vh; }
 @media (max-width: 560px) { .member-add { grid-template-columns: 1fr; } }
 .member-add select { width: auto; }
 body.locked .top-actions > .btn, body.locked .top-actions > label { display: none; }
+.group-pass { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.group-pass p { margin: 0; }
+.group-pass .btn { justify-self: start; }
+.lock-warn { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 8px 10px; }

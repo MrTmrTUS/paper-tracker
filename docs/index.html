@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
   <title>Quản lý đăng bài báo</title>
   <link rel="stylesheet" href="style.css">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f5bd3'/%3E%3Cpath d='M9 8h10l4 4v12H9z' fill='white'/%3E%3C/svg%3E">
@@ -58,6 +60,18 @@
         <button class="btn ghost" id="btnLogout2">Đăng xuất</button>
       </div>
     </div>
+  </section>
+
+  <section class="auth" id="lockView" hidden>
+    <form class="card auth-card" id="lockForm" novalidate>
+      <h2 id="lockTitle">Nhập mật khẩu nhóm</h2>
+      <p class="muted small" id="lockIntro"></p>
+      <label id="lockPassLabel">Mật khẩu nhóm<input name="pass" type="password" autocomplete="off"></label>
+      <label id="lockPass2Label" hidden>Nhập lại mật khẩu nhóm<input name="pass2" type="password" autocomplete="off"></label>
+      <p class="form-error" id="lockError" role="alert"></p>
+      <button type="submit" class="btn primary" id="lockSubmit">Mở khóa</button>
+      <div class="auth-links"><button type="button" class="btn link" id="btnLogout3">Đăng xuất</button></div>
+    </form>
   </section>
 
   <main class="wrap" id="mainView">
@@ -232,6 +246,15 @@
         <button type="submit" class="btn primary">Thêm</button>
       </form>
       <p class="form-error" id="memberError" role="alert"></p>
+      <form class="group-pass" id="groupPassForm" novalidate>
+        <h3>Đổi mật khẩu nhóm</h3>
+        <p class="muted small">Dữ liệu không phải mã hóa lại. Sau khi đổi, báo mật khẩu mới cho cả nhóm; máy đã mở khóa vẫn dùng tiếp được.</p>
+        <input name="old" type="password" placeholder="Mật khẩu nhóm hiện tại" aria-label="Mật khẩu nhóm hiện tại" autocomplete="off">
+        <input name="pass" type="password" placeholder="Mật khẩu nhóm mới (ít nhất 10 ký tự)" aria-label="Mật khẩu nhóm mới" autocomplete="off">
+        <input name="pass2" type="password" placeholder="Nhập lại mật khẩu mới" aria-label="Nhập lại mật khẩu mới" autocomplete="off">
+        <button type="submit" class="btn ghost">Đổi mật khẩu nhóm</button>
+        <p class="form-error" id="groupPassError" role="alert"></p>
+      </form>
     </div>
   </dialog>
 
