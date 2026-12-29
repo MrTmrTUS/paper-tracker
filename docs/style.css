@@ -1,28 +1,27 @@
 :root {
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --text: #1c2330;
-  --muted: #6b7484;
-  --line: #e3e6ec;
-  --accent: #2f5bd3;
-  --accent-soft: #e8eefc;
-  --ok: #1f8a5b;
-  --ok-soft: #e3f4ec;
-  --warn: #b26a00;
-  --warn-soft: #fdf1dc;
-  --bad: #c23b3b;
-  --bad-soft: #fbe7e7;
+  /* Nhận diện Keel & Needle Academic Press: Deep Navy #0C3046, Antique Brass #B47B34, Warm Ivory #FBF7EE */
+  --navy: #0C3046;
+  --brass: #B47B34;
+  --ivory: #FBF7EE;
+  --bg: #FBF7EE;
+  --surface: #FFFFFF;
+  --text: #1B2633;
+  --muted: #6E6A62;
+  --line: #E7E0D2;
+  --accent: #0C3046;
+  --accent-soft: #E6ECF2;
+  --ok: #2E7D57;
+  --ok-soft: #E3F1E9;
+  --warn: #9A6421;
+  --warn-soft: #F7EBDA;
+  --bad: #B23A35;
+  --bad-soft: #F8E4E2;
   --radius: 12px;
+  --serif: "Libre Baskerville", Baskerville, "Baskerville Old Face", "Book Antiqua", Georgia, serif;
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   color: var(--text);
   background: var(--bg);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #12151b; --surface: #1a1e26; --text: #e6e9ef; --muted: #98a1b1; --line: #2a303b;
-    --accent: #7a9bff; --accent-soft: #232c45; --ok: #4cc38a; --ok-soft: #1c3329;
-    --warn: #f0b34a; --warn-soft: #382c17; --bad: #f07a7a; --bad-soft: #3a2121;
-  }
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 body { margin: 0; font-size: 14px; line-height: 1.45; background: var(--bg); }
@@ -41,8 +40,7 @@ h3 { font-size: 12px; color: var(--muted); font-weight: 500; text-transform: upp
 }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .brand p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60vw; }
-.logo { width: 32px; height: 32px; border-radius: 8px; background: var(--accent); flex: none; position: relative; }
-.logo::after { content: ""; position: absolute; inset: 8px 10px; background: #fff; border-radius: 2px; }
+.logo { width: 40px; height: auto; flex: none; }
 .top-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* buttons & inputs */
@@ -85,6 +83,7 @@ body.view-all .month-nav { opacity: .55; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .cards { display: grid; grid-template-columns: 2fr repeat(6, 1fr); gap: 12px; }
 body.no-finance .cards { grid-template-columns: 2fr repeat(3, 1fr); }
+body.no-staff:not(.no-finance) .cards { grid-template-columns: 2fr repeat(5, 1fr); }
 @media (max-width: 1000px) { .cards { grid-template-columns: repeat(3, 1fr); } .cards .goal { grid-column: 1 / -1; } }
 @media (max-width: 560px) { .cards { grid-template-columns: repeat(2, 1fr); } }
 .stat-num { font-size: 22px; font-weight: 600; margin: 6px 0 0; }
@@ -153,8 +152,9 @@ dialog form { display: grid; gap: 0; max-height: 90vh; }
 .hint { font-weight: 400; font-size: 11px; }
 .people { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0; display: grid; gap: 8px; }
 .people legend { font-size: 12px; color: var(--muted); font-weight: 500; padding: 0 4px; }
-.person { display: grid; grid-template-columns: 1.4fr 1fr 1fr 32px; gap: 8px; align-items: start; }
-body.no-finance .person { grid-template-columns: 1.4fr 1fr 32px; }
+.person { display: grid; grid-template-columns: 1.3fr 1fr 1.3fr 1fr 32px; gap: 8px; align-items: start; }
+body.no-staff .person { grid-template-columns: 1.3fr 1fr 1.3fr 32px; }
+@media (max-width: 640px) { .person, body.no-staff .person { grid-template-columns: 1fr 1fr 32px; } .person .p-email { grid-column: 1 / 3; } }
 .person .pay-wrap { display: grid; gap: 2px; }
 .people .btn.link { justify-self: start; }
 .form-error { color: var(--bad); margin: 0; padding: 0 20px; min-height: 0; }
@@ -229,6 +229,8 @@ body.locked .top-actions > .btn, body.locked .top-actions > label { display: non
 
 /* tài chính */
 body.no-finance .fin, body.no-finance #jlApcWrap { display: none !important; }
+body.no-staff .staff-fin { display: none !important; }
+body.member-only .manager-only { display: none !important; }
 .money-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0; display: grid; gap: 8px; }
 .money-box legend { font-size: 12px; color: var(--muted); font-weight: 500; padding: 0 4px; }
 .money-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
@@ -299,3 +301,20 @@ code { font-size: 12px; background: var(--bg); padding: 0 4px; border-radius: 4p
 #staffRows tr.staff-detail td { background: var(--bg); padding: 6px 10px 10px 28px; }
 #staffRows tr.staff-detail table td { background: none; border-bottom: 1px dashed var(--line); padding: 4px 8px; white-space: normal; }
 #staffRows tfoot td, #staffRows tr.staff-total td { font-weight: 600; border-top: 2px solid var(--line); }
+
+/* thương hiệu */
+h1, h2 { font-family: var(--serif); color: var(--navy); font-weight: 700; letter-spacing: .01em; }
+h1 .brand-name { font-size: 20px; }
+h1 .brand-sub { font-family: var(--serif); font-size: 11px; font-weight: 400; letter-spacing: .18em; text-transform: uppercase; color: var(--brass); margin-left: 6px; }
+.topbar { background: var(--ivory); border-bottom: 1px solid var(--line); box-shadow: inset 0 -2px 0 var(--brass); }
+.card { border-color: var(--line); }
+.btn.primary { background: var(--navy); border-color: var(--navy); }
+.bar-fill, .mini-fill { background: var(--brass); }
+.bar-fill.done, .mini-fill.done { background: var(--ok); }
+.month-cell.current { border-color: var(--brass); background: #F6EEDF; }
+.seg-btn.active { background: var(--navy); color: var(--ivory); }
+.stat-num { font-family: var(--serif); color: var(--navy); }
+.auth-card { text-align: left; border-top: 3px solid var(--brass); }
+.auth-logo { display: block; width: 200px; height: auto; margin: 0 auto 0; }
+.slogan { text-align: center; font-family: var(--serif); font-style: italic; color: var(--brass); font-size: 13px; margin: -4px 0 8px !important; }
+.auth-card h2 { text-align: center; }

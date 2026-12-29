@@ -288,6 +288,111 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   w.document.querySelector("#rows tr").click();
   assert.strictEqual($(w, "#articleForm").elements.bonus_amount.value, "10000000*2", "công thức giữ nguyên");
   $(w, "#articleDialog").close();
+  assert.strictEqual((await dump()).staffpay.length, 1, "chi trả từng người lưu riêng (chỉ admin)");
+
+  // 10c. Quản trị c giao bài mới cho chính c (chọn email ở Người tham gia), thêm d làm boss.
+  $(w, "#btnAdd").click();
+  const f2 = $(w, "#articleForm");
+  f2.elements.title.value = "Bài riêng của C";
+  f2.elements.bonus_amount.value = "5000000";
+  const pn = w.document.querySelector('#peopleRows [name="p_name"]');
+  pn.value = "Bạn C";
+  pn.dispatchEvent(new w.Event("change", { bubbles: true }));
+  assert.strictEqual(w.document.querySelector('#peopleRows [name="p_email"]').value, "c@test.com", "tên thành viên tự điền email");
+  w.document.querySelector('#peopleRows [name="p_pay"]').value = "1000000";
+  await submit(w, "#articleForm", () => rows(w) === 2, "c thêm bài 2");
+  let dd = await dump();
+  const art2 = dd.articles.find((a) => a.assignees.includes("c@test.com") && !a.assignees.includes("b@test.com"));
+  assert(art2, "bài 2 giao cho c: " + JSON.stringify(dd.articles.map((a) => a.assignees)));
+  assert.deepStrictEqual(dd.articles.find((a) => a.id !== art2.id).assignees, ["b@test.com"], "bài 1 giao cho b (người phụ trách)");
+  assert(!JSON.stringify(dd.staffpay).includes("1000000"), "chi trả cũng mã hóa");
+  $(w, "#btnMembers").click();
+  await waitFor(() => shown(w, "#adminView") && w.document.querySelectorAll("#memberList tr").length === 3, "tab Quản trị của c");
+  const mf2 = $(w, "#memberForm");
+  w.document.querySelector('input[name="invite"]').checked = true;
+  mf2.elements.email.value = "d@test.com";
+  mf2.elements.name.value = "Sếp D";
+  mf2.elements.role.value = "boss";
+  await submit(w, "#memberForm", () => w.document.querySelectorAll("#memberList tr").length === 4, "thêm boss d");
+  w.close();
+
+  // 10d. b (thành viên) chỉ thấy bài được giao, không thêm bài được.
+  storage = {}; idb = new IDBFactory();
+  w = await openPage();
+  await auth(w, "signin", "b@test.com", "matkhau456", () => shown(w, "#lockView"));
+  await lock(w, GROUP2, null, () => shown(w, "#mainView") && rows(w) === 1);
+  w.document.querySelector('[data-view="all"]').click();
+  await sleep(200);
+  assert.strictEqual(rows(w), 1, "b chỉ thấy 1 bài");
+  assert(!/Bài riêng của C/.test($(w, "#rows").textContent), "b không thấy bài của c");
+  assert(w.document.body.classList.contains("member-only"), "ẩn nút thêm bài với thành viên");
+  assert.match($(w, "#storageNote").textContent, /chỉ hiện bài được giao/);
+  w.close();
+
+  // 10e. d (boss) vào bằng link mời: thấy mọi bài, phí và thưởng, KHÔNG thấy chi nhân sự và nhận ròng.
+  const magicD = await (await fetch(`${MOCK}/__magic?email=d@test.com`)).json();
+  storage = {}; idb = new IDBFactory();
+  w = await openPage("test-anon-key", `#access_token=${magicD.access_token}&refresh_token=${magicD.refresh_token}&expires_in=3600&type=magiclink`);
+  await waitFor(() => $(w, "#pwDialog").open, "boss d vào bằng link mời");
+  $(w, "#pwDialog").close();
+  await lock(w, GROUP2, null, () => shown(w, "#mainView") && rows(w) >= 1);
+  w.document.querySelector('[data-view="all"]').click();
+  await waitFor(() => rows(w) === 2, "boss thấy cả 2 bài");
+  assert(shown(w, "#btnMembers"), "boss có tab Quản trị");
+  assert(!w.document.body.classList.contains("no-finance"), "boss thấy phí, thưởng");
+  assert(w.document.body.classList.contains("no-staff"), "boss không thấy chi nhân sự, nhận ròng");
+  assert.strictEqual(w.document.querySelectorAll("#staffRows tr").length, 0, "boss không có bảng chi nhân sự");
+  assert.match($(w, "#sFees").textContent, /2\.000\.000/);
+  const bossRows = $(w, "#rows").textContent;
+  assert(!/3\.000\.000|13\.000\.000|1\.000\.000 đ/.test(bossRows), "không có chi trả / nhận ròng trên dòng: " + bossRows);
+  const r1 = [...w.document.querySelectorAll("#rows tr")].find((r) => r.textContent.includes("Bài chung bí mật"));
+  r1.click();
+  assert.strictEqual($(w, "#articleForm").elements.submission_fee.value, "2.000.000", "boss thấy phí");
+  assert.strictEqual(w.document.querySelector('#peopleRows [name="p_pay"]').value, "", "boss không thấy chi trả");
+  $(w, "#articleForm").elements.info.value = "boss ghi chú";
+  await submit(w, "#articleForm", () => !$(w, "#articleDialog").open, "boss sửa bài");
+  dd = await dump();
+  assert.strictEqual(dd.staffpay.length, 2, "boss sửa bài không xóa chi trả của admin");
+  // Boss không đụng được quyền quản trị.
+  $(w, "#btnMembers").click();
+  await waitFor(() => shown(w, "#adminView") && w.document.querySelectorAll("#memberList tr").length === 4, "tab Quản trị của boss");
+  const rowC = [...w.document.querySelectorAll("#memberList tr")].find((r) => r.textContent.includes("c@test.com"));
+  assert(rowC.querySelector("select").disabled, "boss không sửa quyền admin");
+  assert($(w, "#memberForm").elements.role.querySelector('option[value="admin"]').disabled, "boss không thêm admin");
+  w.close();
+
+  // 10f. Dữ liệu bản trước để chi trả chung với phí: admin mở là tách ra; boss không bao giờ hiện chi trả.
+  w = await openPage();
+  const CS = w.PaperStore.CloudStore;
+  const dek = await webcrypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const fakeDb = { articles: [], paper_finance: {}, paper_staffpay: {} };
+  const mk = (role) => {
+    const st = Object.create(CS.prototype);
+    st.me = { role }; st.dek = dek; st.memberCache = [];
+    st._rest = async (m, p, body) => {
+      const t = p.split("?")[0];
+      if (t === "paper_articles" && m === "GET") return fakeDb.articles;
+      if (t === "paper_articles" && m === "POST") { const r = { id: 1, ...body, assignees: body.assignees || [] }; fakeDb.articles = [r]; return [r]; }
+      if (t === "paper_articles" && m === "PATCH") { Object.assign(fakeDb.articles[0], body); return [fakeDb.articles[0]]; }
+      if (m === "GET") return role === "boss" && t === "paper_staffpay" ? [] : Object.values(fakeDb[t]);
+      if (m === "POST") { fakeDb[t][body.article_id] = body; return []; }
+      throw new Error("chưa giả lập " + m + " " + p);
+    };
+    return st;
+  };
+  const adm = mk("admin"), boss = mk("boss");
+  await adm.saveArticle({ title: "Cũ", status: "dang_viet", goal_month: "2026-12", submission_fee: "100", participants: [{ name: "A", pay: "5000" }] });
+  await adm._writeFinance(1, { submission_fee: 100, bonus_amount: 0, tax_amount: 0, finance_expr: {}, pays: [{ name: "A", pay: 5000 }] });
+  delete fakeDb.paper_staffpay[1];
+  let seen = await boss.listArticles();
+  assert.strictEqual(seen[0].participants[0].pay, undefined, "boss không hiện chi trả từ dữ liệu cũ");
+  assert.strictEqual(seen[0].submission_fee, 100);
+  await adm.listArticles();
+  assert(fakeDb.paper_staffpay[1], "admin mở: chi trả chuyển sang bảng riêng");
+  const finNow = await adm._finRows([1], "paper_finance", "pt1:finance:");
+  assert(!("pays" in finNow[1]), "phần boss đọc được không còn chi trả");
+  seen = await adm.listArticles();
+  assert.strictEqual(seen[0].participants[0].pay, 5000, "admin vẫn thấy chi trả");
   w.close();
 
   // 11. Link đặt lại mật khẩu trong email -> hộp đặt mật khẩu mới, token bị xóa khỏi địa chỉ.

@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS participants (
     role       TEXT NOT NULL DEFAULT '',
     pay        INTEGER NOT NULL DEFAULT 0,
     pay_expr   TEXT NOT NULL DEFAULT '',
+    email      TEXT NOT NULL DEFAULT '',
     position   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_participants_article ON participants(article_id);
@@ -90,7 +91,7 @@ CREATE TABLE IF NOT EXISTS goals (
     note         TEXT NOT NULL DEFAULT ''
 );
 """
-SCHEMA_VERSION = "4"
+SCHEMA_VERSION = "5"
 # Trình duyệt chỉ được gọi tới máy này và 2 nguồn tra cứu tạp chí (bản 2).
 CSP = ("default-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self' https://api.openalex.org https://api.crossref.org")
@@ -122,6 +123,8 @@ class Store:
         if "pay" not in pcols:  # chi trả cho từng người tham gia
             self.conn.execute("ALTER TABLE participants ADD COLUMN pay INTEGER NOT NULL DEFAULT 0")
             self.conn.execute("ALTER TABLE participants ADD COLUMN pay_expr TEXT NOT NULL DEFAULT ''")
+        if "email" not in pcols:  # email thành viên được giao bài
+            self.conn.execute("ALTER TABLE participants ADD COLUMN email TEXT NOT NULL DEFAULT ''")
         self.conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (SCHEMA_VERSION,))
         self.conn.execute(
             "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
@@ -167,13 +170,15 @@ class Store:
         marks = ",".join("?" * len(ids))
         out: dict[int, list[dict]] = {}
         for p in self.conn.execute(
-            f"SELECT article_id, name, role, pay, pay_expr FROM participants WHERE article_id IN ({marks})"
+            f"SELECT article_id, name, role, pay, pay_expr, email FROM participants WHERE article_id IN ({marks})"
             " ORDER BY article_id, position, id",
             ids,
         ):
             item = {"name": p["name"], "role": p["role"], "pay": p["pay"]}
             if p["pay_expr"]:
                 item["pay_expr"] = p["pay_expr"]
+            if p["email"]:
+                item["email"] = p["email"]
             out.setdefault(p["article_id"], []).append(item)
         return out
 
@@ -225,8 +230,9 @@ class Store:
 
     def _save_participants(self, article_id: int, people: list[dict]) -> None:
         self.conn.executemany(
-            "INSERT INTO participants (article_id, name, role, pay, pay_expr, position) VALUES (?, ?, ?, ?, ?, ?)",
-            [(article_id, p["name"], p["role"], p.get("pay", 0), p.get("pay_expr", ""), i) for i, p in enumerate(people)],
+            "INSERT INTO participants (article_id, name, role, pay, pay_expr, email, position) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(article_id, p["name"], p["role"], p.get("pay", 0), p.get("pay_expr", ""), p.get("email", ""), i)
+             for i, p in enumerate(people)],
         )
 
     # ---- goals
@@ -551,6 +557,11 @@ def clean_article(data: dict) -> dict:
             pay_expr = str(p.get("pay_expr", "") or "").strip()[:300]
             if pay_expr:
                 item["pay_expr"] = pay_expr
+            email = str(p.get("email", "") or "").strip().lower()[:200]
+            if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+                raise ValidationError(f"Email của {name} không hợp lệ.")
+            if email:
+                item["email"] = email
             people.append(item)
     expr_in = data.get("finance_expr") if isinstance(data.get("finance_expr"), dict) else {}
     finance_expr = {k: str(expr_in[k]).strip()[:300] for k in ("submission_fee", "bonus_amount", "tax_amount")

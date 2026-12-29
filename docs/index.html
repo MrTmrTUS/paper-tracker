@@ -5,16 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co https://api.openalex.org https://api.crossref.org; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="no-referrer">
-  <title>Quản lý đăng bài báo</title>
+  <title>Keel &amp; Needle · Quản lý bài báo</title>
   <link rel="stylesheet" href="style.css">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f5bd3'/%3E%3Cpath d='M9 8h10l4 4v12H9z' fill='white'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" href="brand/favicon.png">
+  <link rel="apple-touch-icon" href="brand/icon-512.png">
+  <meta name="theme-color" content="#0C3046">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="logo" aria-hidden="true"></span>
+      <img class="logo" src="brand/logo-mark.png" alt="Keel &amp; Needle" width="40" height="43">
       <div>
-        <h1>Bài báo của tôi</h1>
+        <h1><span class="brand-name">Keel &amp; Needle</span> <span class="brand-sub">Academic Press</span></h1>
         <p class="muted small" id="storageNote">Đang tải…</p>
       </div>
     </div>
@@ -25,17 +27,19 @@
         <button class="btn link" id="btnLogout">Đăng xuất</button>
       </span>
       <button class="btn ghost" id="btnExport" title="Tải bản sao lưu toàn bộ dữ liệu (JSON)">Sao lưu</button>
-      <label class="btn ghost" title="Khôi phục từ tệp sao lưu JSON">
+      <label class="btn ghost manager-only" title="Khôi phục từ tệp sao lưu JSON">
         Khôi phục<input type="file" id="fileImport" accept="application/json,.json" hidden>
       </label>
       <button class="btn ghost" id="btnCsv" title="Xuất danh sách đang xem ra Excel (CSV)">Xuất Excel</button>
       <button class="btn ghost" id="btnJournal" title="Tra tạp chí theo tên hoặc ISSN: thông tin, phí APC, quy định tác giả, template">Tra tạp chí</button>
-      <button class="btn primary" id="btnAdd">+ Thêm bài</button>
+      <button class="btn primary manager-only" id="btnAdd">+ Thêm bài</button>
     </div>
   </header>
 
   <section class="auth" id="authView" hidden>
     <form class="card auth-card" id="authForm" novalidate>
+      <img class="auth-logo" src="brand/logo-full.png" alt="Keel &amp; Needle Academic Press – Evidence sets the course." width="220" height="236">
+      <p class="slogan">Bằng chứng dẫn đường.</p>
       <h2 id="authTitle">Đăng nhập nhóm</h2>
       <p class="muted small" id="authIntro">Dữ liệu bài báo của nhóm được dùng chung. Đăng nhập bằng email đã được quản trị thêm vào nhóm.</p>
       <label>Email<input name="email" type="email" autocomplete="username" required></label>
@@ -99,7 +103,7 @@
       <article class="card goal">
         <div class="card-head">
           <h2 id="goalTitle">Mục tiêu tháng</h2>
-          <button class="btn link" id="btnGoal">Đặt mục tiêu</button>
+          <button class="btn link manager-only" id="btnGoal">Đặt mục tiêu</button>
         </div>
         <p class="goal-num"><strong id="goalDone">0</strong><span id="goalTarget"> / chưa đặt</span> <span class="muted">bài đã nộp</span></p>
         <div class="bar"><div class="bar-fill" id="goalBar"></div></div>
@@ -110,7 +114,7 @@
       <article class="card stat"><h3>Chấp nhận / Đăng</h3><p class="stat-num" id="sAccepted">0</p></article>
       <article class="card stat fin"><h3>Phí nộp</h3><p class="stat-num money" id="sFees">0</p></article>
       <article class="card stat fin"><h3>Thưởng mục tiêu</h3><p class="stat-num money" id="sBonus">0</p><p class="muted small" id="sBonusNote"></p></article>
-      <article class="card stat fin"><h3>Nhận ròng</h3><p class="stat-num money" id="sNet">0</p><p class="muted small" id="sNetNote"></p></article>
+      <article class="card stat fin staff-fin"><h3>Nhận ròng</h3><p class="stat-num money" id="sNet">0</p><p class="muted small" id="sNetNote"></p></article>
     </section>
 
     <section class="card due" id="dueCard">
@@ -156,8 +160,8 @@
               <th>Người tham gia</th>
               <th class="num fin">Phí nộp</th>
               <th class="num fin">Thưởng</th>
-              <th class="num fin">Chi nhân sự</th>
-              <th class="num fin">Nhận ròng</th>
+              <th class="num fin staff-fin">Chi nhân sự</th>
+              <th class="num fin staff-fin">Nhận ròng</th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>
@@ -166,7 +170,7 @@
       </div>
     </section>
 
-    <section class="card fin" id="staffCard">
+    <section class="card fin staff-fin" id="staffCard">
       <div class="card-head">
         <h2 id="staffTitle">Chi nhân sự</h2>
         <div class="filters">
@@ -262,15 +266,17 @@
             </label>
           </div>
           <p class="hint">Gõ số hoặc công thức như Excel: + − * / ( ) và %, ví dụ <code>2600*30000</code>, <code>(5+3)*1.000.000</code>, <code>50000000*10%</code>. Chi trả cho từng người nhập ở phần Người tham gia.</p>
-          <div class="net-line">
+          <div class="net-line staff-fin">
             <span>Chi nhân sự: <strong id="fPersonnel">0 đ</strong></span>
             <span>Nhận ròng = thưởng − phí đăng − chi nhân sự − thuế: <strong id="fNet">0 đ</strong></span>
           </div>
         </fieldset>
         <fieldset class="span2 people">
           <legend>Người tham gia</legend>
+          <p class="hint" id="peopleHint">Ghi email thành viên để giao bài: thành viên thường chỉ xem và cập nhật được bài có tên mình ở đây hoặc ở mục người phụ trách.</p>
           <div id="peopleRows"></div>
           <button type="button" class="btn link" id="addPerson">+ Thêm người</button>
+          <datalist id="memberEmails"></datalist>
           <datalist id="roles">
             <option value="Tác giả chính"><option value="Tác giả liên hệ"><option value="Đồng tác giả">
             <option value="Hướng dẫn"><option value="Hỗ trợ">
@@ -352,9 +358,10 @@
       <form class="member-add" id="memberForm" novalidate>
         <input name="email" type="email" placeholder="Email" aria-label="Email" required>
         <input name="name" placeholder="Tên (không bắt buộc)" aria-label="Tên">
-        <select name="role" aria-label="Quyền"><option value="member">Thành viên</option><option value="admin">Quản trị</option></select>
+        <select name="role" aria-label="Quyền"><option value="member">Thành viên</option><option value="boss">Boss</option><option value="admin">Quản trị</option></select>
         <button type="submit" class="btn primary">Thêm</button>
       </form>
+      <p class="muted small role-help"><strong>Quản trị:</strong> toàn quyền. <strong>Boss:</strong> như quản trị nhưng không xem chi nhân sự và nhận ròng, không cấp quyền quản trị. <strong>Thành viên:</strong> chỉ xem và cập nhật bài được giao (có email ở mục Người tham gia hoặc người phụ trách).</p>
       <label class="check"><input type="checkbox" name="invite" form="memberForm" checked> Gửi email mời (link đăng nhập một lần, tự tạo tài khoản)</label>
       <p class="form-error" id="memberError" role="alert"></p>
       <p class="muted small">Supabase gói miễn phí chỉ gửi được vài email mỗi giờ. Nếu người được mời chưa nhận được, bấm “Sao chép lời mời” rồi gửi qua Zalo hoặc tin nhắn: họ mở link và bấm “Tạo tài khoản” bằng đúng email đã thêm. Mật khẩu nhóm luôn gửi riêng.</p>

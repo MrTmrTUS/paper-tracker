@@ -157,6 +157,9 @@
     return { value: n, expr: isFormula(raw) ? raw : "" };
   }
 
+  const ROLES = ["admin", "boss", "member"];
+  const normName = (n) => String(n || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   /* Các ô tài chính (chỉ quản trị xem ở chế độ dùng chung). */
   const FIN_FIELDS = [
     ["submission_fee", "Phí nộp"],
@@ -349,6 +352,9 @@
         const pexpr = r.expr || (typeof p.pay === "number" && typeof p.pay_expr === "string" ? p.pay_expr.slice(0, 300) : "");
         const out = { name, role: String(p.role ?? "").trim().slice(0, 100), pay: r.value };
         if (pexpr) out.pay_expr = pexpr;
+        const email = String(p.email ?? "").trim().toLowerCase().slice(0, 200);
+        if (email && !EMAIL_RE.test(email)) throw new ValidationError(`Email của ${name || "người tham gia"} không hợp lệ.`);
+        if (email) out.email = email;
         return out;
       })
       .filter((p) => p.name)
@@ -812,61 +818,75 @@
       if (!this.dek) throw new ValidationError("Cần nhập mật khẩu nhóm trước.");
       return this.dek;
     }
-    get isAdmin() {
+    /* Quyền: admin (toàn quyền), boss (quản lý như admin, không xem chi nhân sự / nhận ròng), member. */
+    get isManager() {
+      return !!(this.me && (this.me.role === "admin" || this.me.role === "boss"));
+    }
+    get isFullAdmin() {
       return !!(this.me && this.me.role === "admin");
     }
-    /* Tách phần tài chính khỏi bài: phần chung (mọi thành viên) và phần tiền (chỉ quản trị). */
+    get isAdmin() {
+      return this.isManager;
+    }
+    /* Tách bài thành 3 phần: phần chung (người được giao), phí / thưởng / thuế (admin, boss),
+       chi trả từng người (chỉ admin). */
     _split(clean) {
-      const pub = { ...clean, participants: clean.participants.map((p) => ({ name: p.name, role: p.role })) };
+      const pub = { ...clean, participants: clean.participants.map((p) => (p.email ? { name: p.name, role: p.role, email: p.email } : { name: p.name, role: p.role })) };
       for (const [k] of FIN_FIELDS) delete pub[k];
       delete pub.finance_expr;
       const fin = {
         submission_fee: clean.submission_fee, bonus_amount: clean.bonus_amount, tax_amount: clean.tax_amount,
         finance_expr: clean.finance_expr,
+      };
+      const staff = {
         pays: clean.participants.filter((p) => p.pay || p.pay_expr).map((p) => ({ name: p.name, pay: p.pay, pay_expr: p.pay_expr || "" })),
       };
-      return { pub, fin };
+      return { pub, fin, staff };
     }
-    _merge(a, fin) {
-      if (!fin) {
-        a.finance_hidden = !this.isAdmin;
-        return a;
+    _merge(a, fin, staff) {
+      if (fin) {
+        for (const [k] of FIN_FIELDS) a[k] = Number(fin[k]) || 0;
+        a.finance_expr = fin.finance_expr && typeof fin.finance_expr === "object" ? fin.finance_expr : {};
+      } else {
+        a.finance_hidden = !this.isManager;
       }
-      for (const [k] of FIN_FIELDS) a[k] = Number(fin[k]) || 0;
-      a.finance_expr = fin.finance_expr && typeof fin.finance_expr === "object" ? fin.finance_expr : {};
-      const pays = Array.isArray(fin.pays) ? fin.pays : [];
+      // Bản trước để chi trả chung với phí; chỉ admin mới dùng phần đó.
+      const pays = this.isFullAdmin ? (staff && Array.isArray(staff.pays) ? staff.pays : fin && Array.isArray(fin.pays) ? fin.pays : []) : [];
       const used = new Set();
       a.participants = a.participants.map((p) => {
+        const base = { name: p.name, role: p.role, ...(p.email ? { email: p.email } : {}) };
         const i = pays.findIndex((x, j) => !used.has(j) && x.name === p.name);
-        if (i < 0) return p;
+        if (i < 0) return base;
         used.add(i);
-        return { ...p, pay: Number(pays[i].pay) || 0, pay_expr: pays[i].pay_expr || "" };
+        return { ...base, pay: Number(pays[i].pay) || 0, pay_expr: pays[i].pay_expr || "" };
       });
       return a;
     }
-    async _openArticle(r, fin) {
+    async _openArticle(r, fin, staff) {
       const data = await unsealJson(this._needKey(), r.payload, "pt1:article");
       const a = {
         ...data,
         participants: Array.isArray(data.participants) ? data.participants : [],
         id: r.id, created_by: r.created_by, updated_by: r.updated_by, created_at: r.created_at, updated_at: r.updated_at,
+        assignees: Array.isArray(r.assignees) ? r.assignees : [],
       };
       // Bài lưu từ trước khi tách tài chính: số tiền còn nằm trong phần chung.
       a._legacyFinance = FIN_FIELDS.some(([k]) => Number(data[k])) || a.participants.some((p) => p.pay);
-      if (!fin && a._legacyFinance && this.isAdmin) return a;
-      if (!this.isAdmin) {
+      if (!fin && !staff && a._legacyFinance && this.isFullAdmin) return a;
+      if (!this.isManager) {
         for (const [k] of FIN_FIELDS) delete a[k];
         delete a.finance_expr;
-        a.participants = a.participants.map((p) => ({ name: p.name, role: p.role }));
+      } else if (!fin && a._legacyFinance) {
+        fin = { submission_fee: data.submission_fee, bonus_amount: data.bonus_amount, tax_amount: data.tax_amount, finance_expr: data.finance_expr };
       }
-      return this._merge(a, fin);
+      return this._merge(a, fin, staff);
     }
-    async _finRows(ids) {
-      if (!this.isAdmin || !ids.length) return {};
-      const rows = await this._rest("GET", "paper_finance?select=*");
+    async _finRows(ids, table, aad) {
+      if (!ids.length) return {};
+      const rows = await this._rest("GET", table + "?select=*");
       const out = {};
       for (const r of rows) {
-        try { out[r.article_id] = await unsealJson(this._needKey(), r.payload, "pt1:finance:" + r.article_id); } catch (e) { /* bỏ qua */ }
+        try { out[r.article_id] = await unsealJson(this._needKey(), r.payload, aad + r.article_id); } catch (e) { /* bỏ qua */ }
       }
       return out;
     }
@@ -874,26 +894,51 @@
       const payload = await sealJson(this._needKey(), fin, "pt1:finance:" + id);
       await this._rest("POST", "paper_finance?on_conflict=article_id", { article_id: id, payload }, "resolution=merge-duplicates,return=minimal");
     }
+    async _writeStaff(id, staff) {
+      const payload = await sealJson(this._needKey(), staff, "pt1:staffpay:" + id);
+      await this._rest("POST", "paper_staffpay?on_conflict=article_id", { article_id: id, payload }, "resolution=merge-duplicates,return=minimal");
+    }
+    /* Email những người được giao bài: email ghi ở người tham gia, người tham gia trùng tên thành viên,
+       và người phụ trách. Máy chủ dùng danh sách này để thành viên thường chỉ thấy bài của mình. */
+    assigneesFor(a) {
+      const out = new Set();
+      const byName = new Map();
+      for (const m of this.memberCache || []) if (m.name) byName.set(normName(m.name), m.email);
+      for (const p of a.participants || []) {
+        if (p.email) out.add(String(p.email).toLowerCase());
+        else if (byName.has(normName(p.name))) out.add(byName.get(normName(p.name)));
+      }
+      const prog = a.progress || {};
+      if (prog.owner_email) out.add(String(prog.owner_email).toLowerCase());
+      else if (prog.owner_name && byName.has(normName(prog.owner_name))) out.add(byName.get(normName(prog.owner_name)));
+      return [...out].filter((e) => EMAIL_RE.test(e)).sort();
+    }
 
     /* ---- dữ liệu (mã hóa trước khi gửi, giải mã sau khi nhận) ---- */
     async listArticles() {
       this._needKey();
       const rows = await this._rest("GET", "paper_articles?select=*&order=id.desc");
-      let fins = {};
+      let fins = {}, staffs = {};
       this.financeError = "";
-      try { fins = await this._finRows(rows.map((r) => r.id)); } catch (e) { this.financeError = e.message; }
+      const ids = rows.map((r) => r.id);
+      try {
+        if (this.isManager) fins = await this._finRows(ids, "paper_finance", "pt1:finance:");
+        if (this.isFullAdmin) staffs = await this._finRows(ids, "paper_staffpay", "pt1:staffpay:");
+      } catch (e) { this.financeError = e.message; }
       const out = [];
       this.unreadable = 0;
       for (const r of rows) {
         try {
-          const a = await this._openArticle(r, fins[r.id]);
-          // Quản trị mở bài cũ có tiền trong phần chung: chuyển sang phần chỉ quản trị.
-          if (this.isAdmin && a._legacyFinance && !this.financeError) {
-            try {
-              const { pub, fin } = this._split(cleanArticle(a));
-              if (!fins[r.id]) await this._writeFinance(r.id, fin);
-              await this._rest("PATCH", `paper_articles?id=eq.${r.id}`, { payload: await sealJson(this._needKey(), pub, "pt1:article") }, "return=minimal");
-            } catch (e) { /* để lần sau */ }
+          const a = await this._openArticle(r, fins[r.id], staffs[r.id]);
+          if (this.isFullAdmin && !this.financeError) await this._upgradeRow(r, a, fins[r.id], staffs[r.id]);
+          if (this.isManager && this.memberCache) {
+            const want = this.assigneesFor(a);
+            if (want.join(",") !== [...(r.assignees || [])].sort().join(",")) {
+              try {
+                await this._rest("PATCH", `paper_articles?id=eq.${r.id}`, { assignees: want }, "return=minimal");
+                a.assignees = want;
+              } catch (e) { /* để lần sau */ }
+            }
           }
           delete a._legacyFinance;
           out.push(a);
@@ -901,20 +946,36 @@
       }
       return sortArticles(out);
     }
+    /* Admin mở dữ liệu cũ: chuyển tiền ra khỏi phần chung, chuyển chi trả ra khỏi phần boss xem được. */
+    async _upgradeRow(r, a, fin, staff) {
+      try {
+        if (a._legacyFinance && !fin && !staff) {
+          const parts = this._split(cleanArticle(a));
+          await this._writeFinance(r.id, parts.fin);
+          await this._writeStaff(r.id, parts.staff);
+          await this._rest("PATCH", `paper_articles?id=eq.${r.id}`, { payload: await sealJson(this._needKey(), parts.pub, "pt1:article") }, "return=minimal");
+        } else if (fin && Array.isArray(fin.pays)) {
+          if (!staff) await this._writeStaff(r.id, { pays: fin.pays });
+          const rest = { ...fin };
+          delete rest.pays;
+          await this._writeFinance(r.id, rest);
+        }
+      } catch (e) { /* để lần sau */ }
+    }
     async saveArticle(data, id) {
       const clean = cleanArticle(data);
-      const { pub, fin } = this._split(clean);
+      const { pub, fin, staff } = this._split(clean);
       const body = { payload: await sealJson(this._needKey(), pub, "pt1:article") };
+      if (this.isManager) body.assignees = this.assigneesFor(clean);
+      else if (!id) throw new ValidationError("Chỉ quản trị thêm được bài mới.");
       const rows = id
         ? await this._rest("PATCH", `paper_articles?id=eq.${Number(id)}`, body, "return=representation")
         : await this._rest("POST", "paper_articles", body, "return=representation");
-      if (!rows || !rows.length) throw new ValidationError("Không lưu được (có thể bài đã bị người khác xóa).");
-      // Thành viên thường không gửi phần tiền (máy chủ cũng chặn), nên không xóa được số của quản trị.
-      if (this.isAdmin) {
-        await this._writeFinance(rows[0].id, fin);
-        return this._openArticle(rows[0], fin);
-      }
-      return this._openArticle(rows[0]);
+      if (!rows || !rows.length) throw new ValidationError("Không lưu được (bài đã bị xóa hoặc bạn không được giao bài này).");
+      // Ai không xem được phần tiền thì không gửi phần đó (máy chủ cũng chặn), nên không xóa được số của người khác.
+      if (this.isManager) await this._writeFinance(rows[0].id, fin);
+      if (this.isFullAdmin) await this._writeStaff(rows[0].id, staff);
+      return this._openArticle(rows[0], this.isManager ? fin : null, this.isFullAdmin ? staff : null);
     }
     async deleteArticle(id) {
       await this._rest("DELETE", `paper_articles?id=eq.${Number(id)}`);
@@ -948,11 +1009,14 @@
       const key = this._needKey();
       const cleaned = articles.map(cleanArticle);
       const rows = [];
-      for (const c of cleaned) rows.push({ payload: await sealJson(key, this._split(c).pub, "pt1:article") });
+      if (!this.isManager) throw new ValidationError("Chỉ quản trị khôi phục được dữ liệu.");
+      for (const c of cleaned) rows.push({ payload: await sealJson(key, this._split(c).pub, "pt1:article"), assignees: this.assigneesFor(c) });
       if (rows.length) {
         const made = await this._rest("POST", "paper_articles", rows, "return=representation");
-        if (this.isAdmin) {
-          for (let i = 0; i < made.length && i < cleaned.length; i++) await this._writeFinance(made[i].id, this._split(cleaned[i]).fin);
+        for (let i = 0; i < made.length && i < cleaned.length; i++) {
+          const parts = this._split(cleaned[i]);
+          await this._writeFinance(made[i].id, parts.fin);
+          if (this.isFullAdmin) await this._writeStaff(made[i].id, parts.staff);
         }
       }
       const goalRows = [];
@@ -961,17 +1025,18 @@
       return { articles: rows.length, goals: goalRows.length };
     }
     async listMembers() {
-      return this._rest("GET", "members?select=*&order=role.asc,email.asc");
+      this.memberCache = await this._rest("GET", "members?select=*&order=role.asc,email.asc");
+      return this.memberCache;
     }
     async addMember(email, name, role) {
       const e = String(email || "").trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new ValidationError("Email không hợp lệ.");
-      const row = { email: e, name: String(name || "").trim().slice(0, 200), role: role === "admin" ? "admin" : "member" };
+      const row = { email: e, name: String(name || "").trim().slice(0, 200), role: ROLES.includes(role) ? role : "member" };
       return this._rest("POST", "members?on_conflict=email", row, "resolution=merge-duplicates,return=representation");
     }
     async setMemberRole(email, role) {
       const out = await this._rest("PATCH", "members?email=eq." + encodeURIComponent(String(email).toLowerCase()),
-        { role: role === "admin" ? "admin" : "member" }, "return=representation");
+        { role: ROLES.includes(role) ? role : "member" }, "return=representation");
       if (!out || !out.length) throw new ValidationError("Không đổi được quyền.");
       return out[0];
     }

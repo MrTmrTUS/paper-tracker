@@ -23,6 +23,7 @@ articles = {}
 goals = {}
 vault = {}
 finance = {}
+staffpay = {}
 reminders = {}
 emails_sent = []
 rem_ids = itertools.count(1)
@@ -68,7 +69,7 @@ class H(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/__dump":
             return self.send(200, {"articles": list(articles.values()), "goals": list(goals.values()), "vault": vault.get(1),
-                                   "finance": list(finance.values()), "reminders": list(reminders.values()), "emails": emails_sent})
+                                   "finance": list(finance.values()), "staffpay": list(staffpay.values()), "reminders": list(reminders.values()), "emails": emails_sent})
         if u.path == "/__magic":  # giả lập bấm link trong email mời
             if q["email"] not in otp_sent:
                 return self.send(404, {})
@@ -83,7 +84,7 @@ class H(BaseHTTPRequestHandler):
             return self.auth(method, u.path[9:], q)
         if u.path == "/functions/v1/send-reminder":  # giả lập hàm gửi mail (logic thật: supabase/functions/send-reminder)
             me = self.who()
-            if not me or members.get(me, {}).get("role") != "admin":
+            if not me or members.get(me, {}).get("role") not in ("admin", "boss"):
                 return self.send(403, {"error": "Chỉ quản trị gửi được email nhắc."})
             msgs = self.body()["messages"]
             bad = [m["to"].lower() for m in msgs if m["to"].lower() not in members]
@@ -143,17 +144,18 @@ class H(BaseHTTPRequestHandler):
         if not me:
             return self.send(401, {"code": "PGRST301", "message": "JWT expired"})
         member = me in members
-        admin = member and members[me]["role"] == "admin"
+        full = member and members[me]["role"] == "admin"
+        admin = member and members[me]["role"] in ("admin", "boss")  # is_admin(): admin hoặc boss
         if table == "rpc/member_status":
             if not admin:
                 return self.send(200, [])
             return self.send(200, [{"email": e, "joined": bool(users.get(e, {}).get("confirmed")), "last_sign_in_at": None} for e in members])
-        store = {"members": members, "paper_articles": articles, "paper_goals": goals, "paper_vault": vault, "paper_finance": finance, "paper_reminders": reminders}.get(table)
+        store = {"members": members, "paper_articles": articles, "paper_goals": goals, "paper_vault": vault, "paper_finance": finance, "paper_staffpay": staffpay, "paper_reminders": reminders}.get(table)
         if store is None:
             return self.send(404, {"message": "no table"})
         filters = {k: unquote(v[3:]) for k, v in q.items() if v.startswith("eq.")}
         nulls = [k for k, v in q.items() if v == "is.null"]
-        keyname = {"members": "email", "paper_articles": "id", "paper_goals": "month", "paper_vault": "id", "paper_finance": "article_id", "paper_reminders": "id"}[table]
+        keyname = {"members": "email", "paper_articles": "id", "paper_goals": "month", "paper_vault": "id", "paper_finance": "article_id", "paper_staffpay": "article_id", "paper_reminders": "id"}[table]
 
         def match(row):
             return all(str(row.get(k)) == v for k, v in filters.items()) and all(row.get(k) is None for k in nulls)
@@ -177,13 +179,18 @@ class H(BaseHTTPRequestHandler):
                     if match(r) and (admin or r["to_email"] == me):
                         r["seen_at"] = b["seen_at"]
                 return self.send(204)
-        visible = admin if table == "paper_finance" else member  # RLS: tài chính chỉ quản trị
-        writable = admin if table in ("members", "paper_vault", "paper_finance") else member
+        visible = {"paper_finance": admin, "paper_staffpay": full}.get(table, member)  # RLS như setup.sql
+        writable = {"members": admin, "paper_vault": admin, "paper_finance": admin, "paper_staffpay": full, "paper_goals": admin}.get(table, member)
+        mine = lambda r: table != "paper_articles" or admin or me in (r.get("assignees") or [])  # thành viên: chỉ bài được giao
         prefer = self.headers.get("Prefer", "")
         if method == "GET":
-            rows = [r for r in store.values() if match(r)] if visible else []
+            rows = [r for r in store.values() if match(r) and mine(r)] if visible else []
             return self.send(200, rows)
         if method == "DELETE":
+            if table == "paper_articles" and not admin:
+                return self.send(204)
+            if table == "members" and not full and any(r.get("role") == "admin" for r in store.values() if match(r)):
+                return self.send(204)
             if writable:
                 for k in [k for k, r in store.items() if match(r)]:
                     if table == "members" and k == me:
@@ -191,29 +198,41 @@ class H(BaseHTTPRequestHandler):
                     del store[k]
                     if table == "paper_articles":
                         finance.pop(k, None)
+                        staffpay.pop(k, None)
             return self.send(204)
         body = self.body()
         rows_in = body if isinstance(body, list) else [body]
+        if table == "paper_articles" and method == "POST" and not admin:
+            writable = False
+        if table == "members" and not full and (any(r.get("role") == "admin" for r in rows_in)
+                                                or any(members.get(r.get("email", ""), {}).get("role") == "admin" for r in rows_in)
+                                                or (method == "PATCH" and any(r.get("role") == "admin" for r in store.values() if match(r)))):
+            writable = False
         if not writable:
             return self.send(403, {"code": "42501", "message": f'new row violates row-level security policy for table "{table}"'})
         out = []
         for row in rows_in:
-            if table in ("paper_articles", "paper_goals", "paper_finance") and not str(row.get("payload", "")).startswith("v1."):
+            if table == "paper_articles":
+                if not admin:  # trigger guard_assignees: thành viên không đổi được người được giao
+                    row = {k: v for k, v in row.items() if k != "assignees"}
+                elif "assignees" in row:
+                    row = dict(row, assignees=sorted({str(e).strip().lower() for e in row["assignees"] if "@" in str(e)}))
+            if table in ("paper_articles", "paper_goals", "paper_finance", "paper_staffpay") and not str(row.get("payload", "")).startswith("v1."):
                 return self.send(400, {"code": "23514", "message": "new row violates check constraint"})
             if table == "paper_vault" and method == "POST" and 1 in vault:
                 return self.send(409, {"code": "23505", "message": "duplicate key value violates unique constraint"})
             if method == "POST":
                 if table == "paper_articles":
-                    row = dict(row, id=next(ids), created_by=me, updated_by=me, created_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+                    row = dict({"assignees": []}, **row, id=next(ids), created_by=me, updated_by=me, created_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
                 else:
                     row = dict(store.get(row[keyname], {}), **row)
-                    if table in ("paper_goals", "paper_vault", "paper_finance"):
+                    if table in ("paper_goals", "paper_vault", "paper_finance", "paper_staffpay"):
                         row["updated_by"] = me
                 store[row[keyname]] = row
                 out.append(row)
             elif method == "PATCH":
                 for k, r in store.items():
-                    if match(r):
+                    if match(r) and mine(r):
                         r.update(row, updated_by=me)
                         out.append(r)
         if "return=representation" in prefer:

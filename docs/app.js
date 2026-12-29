@@ -34,11 +34,16 @@
   }
   const fmtMoney = (n) => (n ? money.format(n) + " đ" : "0 đ");
   const fmtSigned = (n) => (n < 0 ? "−" + fmtMoney(-n) : fmtMoney(n));
-  /* Ở chế độ dùng chung chỉ quản trị thấy tiền; cá nhân và trên máy thì luôn thấy. */
-  function canSeeFinance() {
+  /* Quyền ở chế độ dùng chung: admin thấy hết; boss thấy phí, thưởng, thuế nhưng không thấy chi nhân sự
+     và nhận ròng; thành viên không thấy tiền. Cá nhân và trên máy thì luôn thấy. */
+  const myRole = () => {
     const st = state.store;
-    return !st || st.kind !== "cloud" || !!(st.me && st.me.role === "admin");
-  }
+    return !st || st.kind !== "cloud" ? "admin" : (st.me && st.me.role) || "member";
+  };
+  const isManager = () => myRole() === "admin" || myRole() === "boss";
+  const canSeeFinance = isManager;
+  const canSeeStaff = () => myRole() === "admin";
+  const ROLE_LABEL = { admin: "quản trị", boss: "boss", member: "thành viên" };
   const fmtDate = (d) => (d ? d.split("-").reverse().join("/") : "");
   const monthLabel = (m) => `${Number(m.slice(5))}/${m.slice(0, 4)}`;
   function shiftMonth(m, delta) {
@@ -114,6 +119,8 @@
     $("#sSubmitted").textContent = st.submitted;
     $("#sAccepted").textContent = st.accepted;
     document.body.classList.toggle("no-finance", !canSeeFinance());
+    document.body.classList.toggle("no-staff", !canSeeStaff());
+    document.body.classList.toggle("member-only", !isManager());
     $("#sFees").textContent = fmtMoney(st.fees);
     $("#sBonus").textContent = fmtMoney(st.bonus_earned);
     $("#sBonusNote").textContent = st.bonus ? `đã đạt / dự kiến ${fmtMoney(st.bonus)}` : "";
@@ -149,7 +156,7 @@
   }
 
   function renderStaff() {
-    if (!canSeeFinance()) { $("#staffRows").replaceChildren(); return; }
+    if (!canSeeStaff()) { $("#staffRows").replaceChildren(); return; }
     const list = staffSummary(staffScope());
     const total = list.reduce((s, e) => s + e.total, 0);
     $("#staffTitle").textContent = state.view === "month" ? `Chi nhân sự tháng ${monthLabel(state.month)}` : "Chi nhân sự (tất cả)";
@@ -278,7 +285,7 @@
 
   function renderReminderSuggestions() {
     const box = $("#remindBox");
-    if (!canSeeFinance()) { box.hidden = true; return; }
+    if (!isManager()) { box.hidden = true; return; }
     const sugg = S.reminderSuggestions(state.articles, S.todayISO());
     box.hidden = !sugg.length;
     $("#remindTitle").textContent = `Nên nhắc người phụ trách (${sugg.length})`;
@@ -437,8 +444,8 @@
           el("td", { class: "people-cell", text: people, title: a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "")).join("\n") }),
           el("td", { class: "num fin", text: a.submission_fee ? fmtMoney(a.submission_fee) : "" }),
           el("td", { class: "num fin", text: a.bonus_amount ? fmtMoney(a.bonus_amount) : "" }),
-          el("td", { class: "num fin", text: canSeeFinance() && S.personnelCost(a) ? fmtMoney(S.personnelCost(a)) : "", title: canSeeFinance() ? a.participants.filter((p) => p.pay).map((p) => `${p.name}: ${fmtMoney(p.pay)}`).join("\n") : "" }),
-          el("td", { class: "num fin" + (S.netAmount(a) < 0 ? " neg" : ""), text: canSeeFinance() && (a.bonus_amount || a.submission_fee || a.tax_amount || S.personnelCost(a)) ? fmtSigned(S.netAmount(a)) : "", title: canSeeFinance() ? `Chi nhân sự ${fmtMoney(S.personnelCost(a))}, thuế ${fmtMoney(a.tax_amount || 0)}` : "" }))
+          el("td", { class: "num fin staff-fin", text: canSeeStaff() && S.personnelCost(a) ? fmtMoney(S.personnelCost(a)) : "", title: canSeeStaff() ? a.participants.filter((p) => p.pay).map((p) => `${p.name}: ${fmtMoney(p.pay)}`).join("\n") : "" }),
+          el("td", { class: "num fin staff-fin" + (S.netAmount(a) < 0 ? " neg" : ""), text: canSeeStaff() && (a.bonus_amount || a.submission_fee || a.tax_amount || S.personnelCost(a)) ? fmtSigned(S.netAmount(a)) : "", title: canSeeStaff() ? `Chi nhân sự ${fmtMoney(S.personnelCost(a))}, thuế ${fmtMoney(a.tax_amount || 0)}` : "" }))
       );
     }
     const empty = $("#empty");
@@ -453,10 +460,22 @@
   }
 
   function personRow(p = { name: "", role: "" }) {
+    const email = el("input", { name: "p_email", class: "p-email", type: "email", placeholder: "Email thành viên (giao bài)", list: "memberEmails", value: p.email || "", "aria-label": "Email thành viên được giao bài", autocomplete: "off" });
+    const name = el("input", { name: "p_name", placeholder: "Họ tên", value: p.name, "aria-label": "Họ tên", list: "ownerNames" });
+    // Chọn tên hoặc email của thành viên nhóm -> tự điền ô còn lại.
+    name.addEventListener("change", () => {
+      const m = (state.members || []).find((x) => x.name && x.name.trim().toLowerCase() === name.value.trim().toLowerCase());
+      if (m && !email.value) email.value = m.email;
+    });
+    email.addEventListener("change", () => {
+      const m = (state.members || []).find((x) => x.email === email.value.trim().toLowerCase());
+      if (m && m.name && !name.value) name.value = m.name;
+    });
     const row = el("div", { class: "person" },
-      el("input", { name: "p_name", placeholder: "Họ tên", value: p.name, "aria-label": "Họ tên" }),
+      name,
       el("input", { name: "p_role", placeholder: "Vai trò", list: "roles", value: p.role, "aria-label": "Vai trò" }),
-      el("div", { class: "pay-wrap fin" },
+      email,
+      el("div", { class: "pay-wrap staff-fin" },
         el("input", { name: "p_pay", placeholder: "Chi trả (đ), VD 5*1000000", value: moneyText(p.pay, p.pay_expr), "aria-label": "Chi trả cho người này", "data-money": true, autocomplete: "off" }),
         el("span", { class: "calc" })),
       el("button", { type: "button", class: "icon-btn", "aria-label": "Bỏ người này", text: "×", onclick: () => { row.remove(); updateMoneySummary(); } }));
@@ -538,7 +557,7 @@
     state.editingId = a ? a.id : null;
     state.editingArticle = a || null;
     $("#dlgTitle").textContent = a ? "Sửa bài" : "Thêm bài";
-    $("#btnDelete").hidden = !a;
+    $("#btnDelete").hidden = !a || !isManager();
     $("#formError").textContent = "";
     const data = a || { status: "y_tuong", goal_month: state.month, participants: [] };
     for (const name of ["title", "product_type", "journal_name", "journal_url", "status", "goal_month", "start_date", "submit_date", "info"]) {
@@ -556,6 +575,7 @@
     const names = new Set([...(data.participants || []).map((p) => p.name), ...(state.members || []).map((m) => m.name)].filter(Boolean));
     $("#ownerNames").replaceChildren(...[...names].map((n) => el("option", { value: n })));
     $("#ownerEmails").replaceChildren(...(state.members || []).map((m) => el("option", { value: m.email, label: m.name || m.email })));
+    $("#memberEmails").replaceChildren(...(state.members || []).map((m) => el("option", { value: m.email, label: m.name || m.email })));
     for (const [k] of S.PROGRESS_DATES) f.elements[k].value = prog[k] || "";
     $("#revRows").replaceChildren(...(prog.revisions || []).map((r, i) => revRow(r, i)));
     $("#statusHint").textContent = "";
@@ -573,7 +593,8 @@
       ...(canSeeFinance() ? { submission_fee: v("submission_fee"), bonus_amount: v("bonus_amount"), tax_amount: v("tax_amount") } : {}),
       participants: [...document.querySelectorAll("#peopleRows .person")].map((r) => ({
         name: r.querySelector('[name="p_name"]').value, role: r.querySelector('[name="p_role"]').value,
-        ...(canSeeFinance() ? { pay: r.querySelector('[name="p_pay"]').value } : {}),
+        email: r.querySelector('[name="p_email"]').value,
+        ...(canSeeStaff() ? { pay: r.querySelector('[name="p_pay"]').value } : {}),
       })),
       journal: state.journal,
       progress: readProgress(),
@@ -893,7 +914,8 @@
     const head = ["Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái", "Tháng mục tiêu",
       "Ngày bắt đầu", "Ngày nộp", "Dự kiến xong bản thảo", "Xong bản thảo", "Dự kiến nộp", "Ngày chấp nhận", "Ngày đăng",
       "Số vòng sửa", "Hạn gần nhất", "Người tham gia",
-      ...(canSeeFinance() ? ["Phí nộp (VND)", "Thưởng mục tiêu (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)"] : []), "Thông tin", ...J.STAT_FIELDS.map(([, label]) => label)];
+      ...(canSeeFinance() ? ["Phí nộp (VND)", "Thưởng mục tiêu (VND)"] : []), ...(canSeeStaff() ? ["Chi nhân sự (VND)"] : []),
+      ...(canSeeFinance() ? ["Thuế (VND)"] : []), ...(canSeeStaff() ? ["Nhận ròng (VND)"] : []), "Thông tin", ...J.STAT_FIELDS.map(([, label]) => label)];
     const esc = (v) => {
       let s = String(v ?? "");
       if (/^[=+\-@]/.test(s)) s = "'" + s; // tránh Excel hiểu thành công thức
@@ -908,8 +930,9 @@
         ...["draft_due", "draft_done", "submit_plan", "accepted_date", "published_date"].map((k) => fmtDate((a.progress || {})[k])),
         ((a.progress || {}).revisions || []).length || "",
         (() => { const d = nextDeadline(a); return d ? `${d.label} ${fmtDate(d.date)}` : ""; })(),
-        a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "") + (canSeeFinance() && p.pay ? `: ${p.pay}` : "")).join("; "),
-        ...(canSeeFinance() ? [a.submission_fee || 0, a.bonus_amount || 0, S.personnelCost(a), a.tax_amount || 0, S.netAmount(a)] : []),
+        a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "") + (canSeeStaff() && p.pay ? `: ${p.pay}` : "")).join("; "),
+        ...(canSeeFinance() ? [a.submission_fee || 0, a.bonus_amount || 0] : []), ...(canSeeStaff() ? [S.personnelCost(a)] : []),
+        ...(canSeeFinance() ? [a.tax_amount || 0] : []), ...(canSeeStaff() ? [S.netAmount(a)] : []),
         a.info, ...J.STAT_FIELDS.map(([k]) => j[k] ?? "")].map(esc).join(","));
     }
     const name = state.view === "month" ? `bai-bao-${state.month}.csv` : "bai-bao-tat-ca.csv";
@@ -1012,7 +1035,7 @@
     const st = state.store;
     $("#userChip").hidden = !(st && st.kind === "cloud" && st.session && name !== "auth");
     if (st && st.session) $("#userEmail").textContent = st.session.email;
-    $("#btnMembers").hidden = !(st && st.me && st.me.role === "admin");
+    $("#btnMembers").hidden = !(st && st.kind === "cloud" && isManager());
   }
 
   function setAuthMode(mode) {
@@ -1083,10 +1106,10 @@
       toast("Không đọc được mật khẩu nhóm: " + err.message, true);
       return;
     }
-    if (!st.vault) return showLock(st.me.role === "admin" ? "create" : "wait");
+    if (!st.vault) return showLock(isManager() ? "create" : "wait");
     if (!(await st.tryCachedKey())) return showLock("unlock");
     showView("main");
-    $("#storageNote").textContent = `Dữ liệu dùng chung, đã mã hóa · ${st.me.role === "admin" ? "quản trị" : "thành viên"}`;
+    $("#storageNote").textContent = `Dữ liệu dùng chung, đã mã hóa · ${ROLE_LABEL[myRole()] || "thành viên"}` + (isManager() ? "" : " · chỉ hiện bài được giao cho bạn");
     try { state.members = await st.listMembers(); } catch (e) { state.members = null; }
     await reload();
     if (st.unreadable) toast(`${st.unreadable} bài không mở được bằng mật khẩu nhóm hiện tại.`, true);
@@ -1189,6 +1212,9 @@
   }
 
   async function openAdmin() {
+    const adminOpt = $("#memberForm").elements.role.querySelector('option[value="admin"]');
+    adminOpt.disabled = !canSeeStaff();
+    adminOpt.hidden = !canSeeStaff();
     $("#memberError").textContent = "";
     $("#groupPassError").textContent = "";
     showView("admin");
@@ -1205,8 +1231,11 @@
       list.replaceChildren(...rows.map((m) => {
         const stt = status && status[m.email];
         const isMe = m.email === me;
-        const role = el("select", { "aria-label": "Quyền của " + m.email, disabled: isMe ? true : null },
-          el("option", { value: "member", text: "Thành viên" }), el("option", { value: "admin", text: "Quản trị" }));
+        // Boss không cấp và không sửa được quyền quản trị (máy chủ cũng chặn).
+        const locked = isMe || (!canSeeStaff() && m.role === "admin");
+        const role = el("select", { "aria-label": "Quyền của " + m.email, disabled: locked ? true : null },
+          el("option", { value: "member", text: "Thành viên" }), el("option", { value: "boss", text: "Boss" }),
+          el("option", { value: "admin", text: "Quản trị", disabled: canSeeStaff() || m.role === "admin" ? null : true }));
         role.value = m.role;
         role.addEventListener("change", async () => {
           try {
@@ -1227,7 +1256,7 @@
           isMe ? null : el("button", { type: "button", class: "btn link", text: "Gửi lại email mời", onclick: async () => {
             try { await st.inviteMember(m.email); toast(`Đã gửi email mời tới ${m.email}.`); } catch (err) { $("#memberError").textContent = err.message; }
           } }),
-          isMe ? el("span", { class: "muted small", text: "(bạn)" }) : el("button", { type: "button", class: "btn link danger", text: "Gỡ", onclick: async () => {
+          isMe ? el("span", { class: "muted small", text: "(bạn)" }) : locked ? null : el("button", { type: "button", class: "btn link danger", text: "Gỡ", onclick: async () => {
             if (!confirm(`Gỡ ${m.email} khỏi nhóm? Người này sẽ không xem được dữ liệu nữa.`)) return;
             try { await st.removeMember(m.email); toast(`Đã gỡ ${m.email}.`); await renderMembers(); } catch (err) { $("#memberError").textContent = err.message; }
           } }));

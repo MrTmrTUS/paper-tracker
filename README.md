@@ -1,4 +1,8 @@
-# Quản lý đăng bài báo (bản 2)
+<p align="center"><img src="docs/brand/logo-full.png" alt="Keel &amp; Needle Academic Press" width="200"></p>
+
+# Keel & Needle · Quản lý đăng bài báo (bản 2)
+
+*Evidence sets the course. Bằng chứng dẫn đường.*
 
 App gọn nhẹ để theo dõi việc viết và nộp bài báo: mục tiêu theo tháng, ngày làm, ngày nộp, sản phẩm, thông tin, người tham gia, phí nộp và tiền thưởng mục tiêu. Dữ liệu do bạn tự nhập.
 
@@ -51,11 +55,25 @@ Làm một lần, khoảng 10 phút:
    - Khóa anon / publishable được thiết kế để nằm công khai trên web; dữ liệu được bảo vệ bằng phân quyền ở bước 2.
 5. **Đăng nhập lần đầu.** Mở link app, bấm **Tạo tài khoản** bằng đúng email ở bước 2, mở hộp thư bấm link xác nhận, rồi đăng nhập.
 6. **Tạo mật khẩu nhóm.** Lần đầu quản trị đăng nhập, app yêu cầu tạo **mật khẩu nhóm** (ít nhất 10 ký tự). Đây là mật khẩu dùng để mã hóa dữ liệu, khác với mật khẩu đăng nhập. Ghi lại ở chỗ an toàn (ví dụ trình quản lý mật khẩu).
-7. **Thêm người khác (tab Quản trị).** Bấm **Quản trị** (góc trên). Nhập email, tên, chọn Thành viên hoặc Quản trị, để tick **Gửi email mời** rồi bấm **Thêm**. Người được mời nhận email có link đăng nhập một lần: bấm vào là có tài khoản, app gợi ý đặt mật khẩu đăng nhập. Nếu email mời chưa tới, bấm **Sao chép lời mời** và gửi qua Zalo / tin nhắn; họ mở link, bấm **Tạo tài khoản** bằng đúng email đó. Báo mật khẩu nhóm cho họ qua kênh riêng (gặp trực tiếp, gọi điện), đừng gửi chung với link.
+7. **Thêm người khác (tab Quản trị).** Bấm **Quản trị** (góc trên). Nhập email, tên, chọn Thành viên, Boss hoặc Quản trị, để tick **Gửi email mời** rồi bấm **Thêm**. Người được mời nhận email có link đăng nhập một lần: bấm vào là có tài khoản, app gợi ý đặt mật khẩu đăng nhập. Nếu email mời chưa tới, bấm **Sao chép lời mời** và gửi qua Zalo / tin nhắn; họ mở link, bấm **Tạo tài khoản** bằng đúng email đó. Báo mật khẩu nhóm cho họ qua kênh riêng (gặp trực tiếp, gọi điện), đừng gửi chung với link.
 
-Trong tab **Quản trị** bạn còn: đổi quyền (Thành viên / Quản trị), gửi lại email mời, gỡ thành viên, xem ai **Đã tham gia** / **Chưa tham gia**, và đổi mật khẩu nhóm. Không cần mở Supabase. (Cột trạng thái cần bản `setup.sql` mới nhất: nếu bạn đã chạy bản cũ, chạy lại cả tệp một lần, dữ liệu không mất.)
+Trong tab **Quản trị** bạn còn: đổi quyền (Thành viên / Boss / Quản trị), gửi lại email mời, gỡ thành viên, xem ai **Đã tham gia** / **Chưa tham gia**, và đổi mật khẩu nhóm. Không cần mở Supabase. (Cột trạng thái cần bản `setup.sql` mới nhất: nếu bạn đã chạy bản cũ, chạy lại cả tệp một lần, dữ liệu không mất.)
 
-Ai đăng nhập mà chưa có trong danh sách thành viên sẽ thấy thông báo “Chưa được thêm vào nhóm” và không xem được gì. Mọi thành viên đều xem, thêm, sửa, xóa được bài và mục tiêu chung; mỗi bài ghi lại ai sửa gần nhất. Chỉ quản trị thêm hoặc gỡ được thành viên, và đổi được mật khẩu nhóm (trong hộp **Thành viên**).
+Ai đăng nhập mà chưa có trong danh sách thành viên sẽ thấy thông báo “Chưa được thêm vào nhóm” và không xem được gì. Mỗi bài ghi lại ai sửa gần nhất.
+
+### Vai trò và phân quyền
+
+| Quyền | Xem bài | Thêm, xóa bài, đặt mục tiêu | Phí nộp, thưởng, thuế | Chi nhân sự, nhận ròng | Quản lý thành viên |
+|---|---|---|---|---|---|
+| **Quản trị** | Mọi bài | Có | Có | Có | Có, cấp được mọi quyền |
+| **Boss** | Mọi bài | Có | Có | **Không** | Có, nhưng không cấp, sửa hay gỡ quyền Quản trị |
+| **Thành viên** | **Chỉ bài được giao** | Không (chỉ cập nhật bài được giao) | Không | Không | Không |
+
+**Giao bài:** khi khai bài, ở mục **Người tham gia** chọn tên hoặc email thành viên (gõ tên thành viên là app tự điền email). Người phụ trách ở mục Tiến độ cũng được tính là được giao. Người tham gia có tên trùng tên một thành viên trong tab Quản trị cũng tự được giao, nên bài cũ không cần khai lại: quản trị mở app một lần là app tự cập nhật.
+
+Việc chặn nằm trên máy chủ (Supabase), không chỉ ẩn trên giao diện: thành viên thường không tải được bài không có email của mình, cũng không tự thêm mình vào bài khác được. Chi trả cho từng người lưu ở bảng riêng `paper_staffpay`, chỉ tài khoản Quản trị đọc được.
+
+**Cập nhật từ bản trước:** mở **SQL Editor**, dán và chạy lại toàn bộ `supabase/setup.sql` mới nhất (chạy lại an toàn, dữ liệu không mất, không cần sửa email ở cuối tệp). Sau đó **quản trị mở app một lần** để app chuyển chi trả cũ sang bảng riêng và giao bài theo người tham gia, rồi mới cấp quyền Boss cho ai.
 
 ### Quản lý tiến độ
 
@@ -95,9 +113,9 @@ Nếu email vào mục Spam: nhờ người nhận đánh dấu “Không phải
 
 ### Tài chính: chỉ quản trị xem
 
-Phí nộp / phí đăng, thưởng mục tiêu, chi trả cho từng người tham gia, thuế và **nhận ròng** (= thưởng − phí đăng − chi nhân sự − thuế) được lưu riêng trong bảng `paper_finance`. Máy chủ chỉ trả bảng này cho tài khoản **Quản trị**; thành viên thường không thấy các ô, cột và thẻ số liệu về tiền, kể cả khi biết mật khẩu nhóm. Thành viên sửa bài cũng không làm mất số tiền quản trị đã nhập.
+Phí nộp / phí đăng, thưởng mục tiêu và thuế lưu riêng trong bảng `paper_finance` (Quản trị và Boss đọc được); chi trả cho từng người tham gia lưu trong `paper_staffpay` (chỉ Quản trị). **Nhận ròng** (= thưởng − phí đăng − chi nhân sự − thuế) cần chi nhân sự nên Boss không thấy. Thành viên thường không thấy các ô, cột và thẻ số liệu về tiền, kể cả khi biết mật khẩu nhóm. Thành viên sửa bài cũng không làm mất số tiền quản trị đã nhập.
 
-Bảng **Chi nhân sự** (cuối trang, chỉ quản trị thấy) gom theo từng người tham gia trong các bài đang xem (theo tháng hoặc tất cả): vai trò, số bài, số bài đã chấp nhận, tổng chi trả; bấm một người để xem từng bài và số tiền, **Xuất Excel** để lấy bảng chi tiết. Danh sách bài cũng có cột **Chi nhân sự**.
+Bảng **Chi nhân sự** (cuối trang, chỉ Quản trị thấy) gom theo từng người tham gia trong các bài đang xem (theo tháng hoặc tất cả): vai trò, số bài, số bài đã chấp nhận, tổng chi trả; bấm một người để xem từng bài và số tiền, **Xuất Excel** để lấy bảng chi tiết. Danh sách bài cũng có cột **Chi nhân sự**.
 
 Các ô tiền nhập được công thức như Excel: `+ − * / ( )` và `%`, ví dụ `2600*30000`, `(5+3)*1.000.000`, `50000000*10%`. App hiện kết quả ngay dưới ô và giữ nguyên công thức khi mở lại bài.
 
@@ -169,11 +187,12 @@ app.py            Máy chủ nhỏ (thư viện chuẩn Python) + SQLite, phục
 chay.bat          Mở app trên Windows
 docs/             Giao diện web (GitHub Pages phục vụ thư mục này)
   index.html, style.css
+  brand/          Logo, biểu tượng Keel & Needle
   config.js       Điền Supabase để dùng chung (để trống = lưu trong trình duyệt)
   store.js        Lớp dữ liệu: tự chọn SQLite (app.py) → Supabase (nếu có config) → trình duyệt
   app.js          Giao diện
 supabase/
-  setup.sql       Bảng (paper_vault, paper_articles, paper_finance, paper_goals, paper_reminders, members), phân quyền (RLS), quản trị đầu tiên
+  setup.sql       Bảng (paper_vault, paper_articles, paper_finance, paper_staffpay, paper_goals, paper_reminders, members), phân quyền (RLS), quản trị đầu tiên
   functions/send-reminder/index.ts   Hàm gửi email nhắc việc (Edge Function, qua Brevo)
 tests/
   test_app.py         Kiểm tra máy chủ:  py -m unittest discover -s tests

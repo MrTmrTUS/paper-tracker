@@ -153,6 +153,15 @@ class ServerTest(unittest.TestCase):
         s, r = self.call("POST", "/api/articles", {"title": "x", "participants": [{"name": "C", "pay": -1}]})
         self.assertEqual(s, 400)
 
+    def test_09_participant_email(self):
+        s, a = self.call("POST", "/api/articles", {
+            "title": "Bài giao", "participants": [{"name": "Bạn B", "email": " B@Test.com "}, {"name": "C"}]})
+        self.assertEqual(s, 201, a)
+        self.assertEqual([p.get("email") for p in a["participants"]], ["b@test.com", None])
+        s, r = self.call("POST", "/api/articles", {"title": "x", "participants": [{"name": "D", "email": "khong-phai"}]})
+        self.assertEqual(s, 400)
+        self.assertIn("Email của D", r["error"])
+
     def test_08_progress(self):
         body = {"title": "Bài tiến độ", "status": "da_nop_sua", "goal_month": "2027-03",
                 "progress": {"idea_date": "2027-01-01", "draft_due": "2027-02-01", "bogus": "x",
