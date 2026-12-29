@@ -48,7 +48,9 @@ Làm một lần, khoảng 10 phút:
    - Khóa anon / publishable được thiết kế để nằm công khai trên web; dữ liệu được bảo vệ bằng phân quyền ở bước 2.
 5. **Đăng nhập lần đầu.** Mở link app, bấm **Tạo tài khoản** bằng đúng email ở bước 2, mở hộp thư bấm link xác nhận, rồi đăng nhập.
 6. **Tạo mật khẩu nhóm.** Lần đầu quản trị đăng nhập, app yêu cầu tạo **mật khẩu nhóm** (ít nhất 10 ký tự). Đây là mật khẩu dùng để mã hóa dữ liệu, khác với mật khẩu đăng nhập. Ghi lại ở chỗ an toàn (ví dụ trình quản lý mật khẩu).
-7. **Thêm người khác.** Bấm **Thành viên** (góc trên), nhập email của từng người, chọn Thành viên hoặc Quản trị. Gửi link app cho họ; họ bấm **Tạo tài khoản** bằng đúng email đó. Báo mật khẩu nhóm cho họ qua kênh riêng (gặp trực tiếp, gọi điện), đừng gửi chung với link.
+7. **Thêm người khác (tab Quản trị).** Bấm **Quản trị** (góc trên). Nhập email, tên, chọn Thành viên hoặc Quản trị, để tick **Gửi email mời** rồi bấm **Thêm**. Người được mời nhận email có link đăng nhập một lần: bấm vào là có tài khoản, app gợi ý đặt mật khẩu đăng nhập. Nếu email mời chưa tới, bấm **Sao chép lời mời** và gửi qua Zalo / tin nhắn; họ mở link, bấm **Tạo tài khoản** bằng đúng email đó. Báo mật khẩu nhóm cho họ qua kênh riêng (gặp trực tiếp, gọi điện), đừng gửi chung với link.
+
+Trong tab **Quản trị** bạn còn: đổi quyền (Thành viên / Quản trị), gửi lại email mời, gỡ thành viên, xem ai **Đã tham gia** / **Chưa tham gia**, và đổi mật khẩu nhóm. Không cần mở Supabase. (Cột trạng thái cần bản `setup.sql` mới nhất: nếu bạn đã chạy bản cũ, chạy lại cả tệp một lần, dữ liệu không mất.)
 
 Ai đăng nhập mà chưa có trong danh sách thành viên sẽ thấy thông báo “Chưa được thêm vào nhóm” và không xem được gì. Mọi thành viên đều xem, thêm, sửa, xóa được bài và mục tiêu chung; mỗi bài ghi lại ai sửa gần nhất. Chỉ quản trị thêm hoặc gỡ được thành viên, và đổi được mật khẩu nhóm (trong hộp **Thành viên**).
 
@@ -73,7 +75,7 @@ Lưu ý quan trọng:
 
 Lưu ý về gói miễn phí của Supabase:
 - Dự án không có ai dùng trong khoảng 1 tuần sẽ bị tạm dừng; vào trang Supabase bấm **Restore** là chạy lại, dữ liệu vẫn còn.
-- Email xác nhận gửi bằng máy chủ thư có sẵn của Supabase bị giới hạn vài email mỗi giờ. Nếu nhiều người đăng ký cùng lúc mà chưa nhận được email, quản trị có thể tạo tài khoản sẵn ở **Authentication → Users → Add user** (tick **Auto Confirm User**) rồi gửi mật khẩu tạm cho họ, họ dùng **Quên mật khẩu** để đổi.
+- Email (xác nhận, mời, đặt lại mật khẩu) gửi bằng máy chủ thư có sẵn của Supabase bị giới hạn vài email mỗi giờ. Mời từng đợt nhỏ, hoặc dùng **Sao chép lời mời**. Muốn gửi nhiều hơn, có thể nối máy chủ thư riêng ở **Authentication → Emails → SMTP Settings**.
 - Nên bấm **Sao lưu** định kỳ để giữ một bản dữ liệu. Ở chế độ dùng chung, **Khôi phục** sẽ *thêm* các bài trong tệp vào dữ liệu của nhóm (không xóa gì), tiện để chuyển dữ liệu từ bản cá nhân lên.
 
 ## Dùng bản web cá nhân

@@ -21,7 +21,7 @@
     <div class="top-actions" id="topActions">
       <span class="user-chip" id="userChip" hidden>
         <span id="userEmail"></span>
-        <button class="btn link" id="btnMembers" hidden>Thành viên</button>
+        <button class="btn link" id="btnMembers" hidden>Quản trị</button>
         <button class="btn link" id="btnLogout">Đăng xuất</button>
       </span>
       <button class="btn ghost" id="btnExport" title="Tải bản sao lưu toàn bộ dữ liệu (JSON)">Sao lưu</button>
@@ -263,23 +263,43 @@
     </div>
   </dialog>
 
-  <dialog id="membersDialog">
-    <div class="dlg-head">
-      <h2>Thành viên nhóm</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Đóng">×</button>
+  <section class="wrap" id="adminView" hidden>
+    <div class="monthbar">
+      <div class="month-nav">
+        <button class="btn ghost" id="btnBackToList">‹ Về danh sách bài</button>
+        <h2>Quản trị nhóm</h2>
+      </div>
     </div>
-    <div class="grid one">
-      <p class="muted small">Chỉ email có trong danh sách này mới xem và nhập được dữ liệu. Người mới tự bấm “Tạo tài khoản” bằng đúng email đó trên trang đăng nhập.</p>
-      <ul class="member-list" id="memberList"></ul>
+
+    <section class="card">
+      <div class="card-head"><h2>Thêm và mời thành viên</h2></div>
       <form class="member-add" id="memberForm" novalidate>
         <input name="email" type="email" placeholder="Email" aria-label="Email" required>
         <input name="name" placeholder="Tên (không bắt buộc)" aria-label="Tên">
         <select name="role" aria-label="Quyền"><option value="member">Thành viên</option><option value="admin">Quản trị</option></select>
         <button type="submit" class="btn primary">Thêm</button>
       </form>
+      <label class="check"><input type="checkbox" name="invite" form="memberForm" checked> Gửi email mời (link đăng nhập một lần, tự tạo tài khoản)</label>
       <p class="form-error" id="memberError" role="alert"></p>
+      <p class="muted small">Supabase gói miễn phí chỉ gửi được vài email mỗi giờ. Nếu người được mời chưa nhận được, bấm “Sao chép lời mời” rồi gửi qua Zalo hoặc tin nhắn: họ mở link và bấm “Tạo tài khoản” bằng đúng email đã thêm. Mật khẩu nhóm luôn gửi riêng.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 id="memberCount">Thành viên</h2>
+        <button class="btn link" id="btnRefreshMembers">Tải lại</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Thành viên</th><th>Quyền</th><th>Trạng thái</th><th class="num">Thao tác</th></tr></thead>
+          <tbody id="memberList"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
       <form class="group-pass" id="groupPassForm" novalidate>
-        <h3>Đổi mật khẩu nhóm</h3>
+        <h2>Đổi mật khẩu nhóm</h2>
         <p class="muted small">Dữ liệu không phải mã hóa lại. Sau khi đổi, báo mật khẩu mới cho cả nhóm; máy đã mở khóa vẫn dùng tiếp được.</p>
         <input name="old" type="password" placeholder="Mật khẩu nhóm hiện tại" aria-label="Mật khẩu nhóm hiện tại" autocomplete="off">
         <input name="pass" type="password" placeholder="Mật khẩu nhóm mới (ít nhất 10 ký tự)" aria-label="Mật khẩu nhóm mới" autocomplete="off">
@@ -287,19 +307,20 @@
         <button type="submit" class="btn ghost">Đổi mật khẩu nhóm</button>
         <p class="form-error" id="groupPassError" role="alert"></p>
       </form>
-    </div>
-  </dialog>
+    </section>
+  </section>
 
   <dialog id="pwDialog">
     <form id="pwForm" method="dialog" novalidate>
-      <div class="dlg-head"><h2>Đặt mật khẩu mới</h2></div>
+      <div class="dlg-head"><h2 id="pwTitle">Đặt mật khẩu mới</h2><button type="button" class="icon-btn" data-close aria-label="Đóng">×</button></div>
       <div class="grid one">
-        <label>Mật khẩu mới (ít nhất 8 ký tự)
+        <p class="muted small" id="pwIntro" hidden>Bạn vừa vào bằng link trong email. Đặt mật khẩu đăng nhập để lần sau đăng nhập bằng email và mật khẩu (có thể bỏ qua, lần sau dùng “Quên mật khẩu”).</p>
+        <label>Mật khẩu đăng nhập (ít nhất 8 ký tự)
           <input name="password" type="password" autocomplete="new-password" minlength="8" required>
         </label>
       </div>
       <p class="form-error" id="pwError" role="alert"></p>
-      <div class="dlg-foot"><span class="spacer"></span><button type="submit" class="btn primary">Lưu mật khẩu</button></div>
+      <div class="dlg-foot"><span class="spacer"></span><button type="button" class="btn ghost" data-close>Để sau</button><button type="submit" class="btn primary">Lưu mật khẩu</button></div>
     </form>
   </dialog>
 

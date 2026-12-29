@@ -175,16 +175,19 @@ dialog form { display: grid; gap: 0; max-height: 90vh; }
 .auth-ok { color: var(--ok); }
 .auth-ok:empty { display: none; }
 .auth-links { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; }
-#membersDialog { width: min(560px, 94vw); }
-.member-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; max-height: 320px; overflow-y: auto; }
-.member-list li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.member-list li:last-child { border-bottom: none; }
-.member-list .m-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#adminView .month-nav h2 { margin-left: 8px; }
+#adminView .card { display: grid; gap: 10px; }
+#memberList td { vertical-align: middle; }
+#memberList select { width: auto; padding: 4px 8px; }
+#memberList .actions { display: flex; gap: 4px; justify-content: flex-end; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.check input { width: auto; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
 .member-add { display: grid; grid-template-columns: 1.4fr 1fr auto auto; gap: 8px; }
 @media (max-width: 560px) { .member-add { grid-template-columns: 1fr; } }
 .member-add select { width: auto; }
 body.locked .top-actions > .btn, body.locked .top-actions > label { display: none; }
-.group-pass { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.group-pass { display: grid; gap: 8px; max-width: 460px; }
 .group-pass p { margin: 0; }
 .group-pass .btn { justify-self: start; }
 .lock-warn { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 8px 10px; }

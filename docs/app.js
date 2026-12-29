@@ -527,6 +527,7 @@
     $("#lockView").hidden = name !== "lock";
     $("#noAccessView").hidden = name !== "noaccess";
     $("#mainView").hidden = name !== "main";
+    $("#adminView").hidden = name !== "admin";
     document.body.classList.toggle("locked", name !== "main");
     const st = state.store;
     $("#userChip").hidden = !(st && st.kind === "cloud" && st.session && name !== "auth");
@@ -686,26 +687,75 @@
     showView("auth");
   }
 
-  async function openMembers() {
+  /* ---------------- tab Quản trị ---------------- */
+  function inviteText(email) {
+    const url = location.origin + location.pathname;
+    return [
+      "Mời bạn vào nhóm quản lý bài báo.",
+      `Link: ${url}`,
+      `Bạn đăng nhập bằng email ${email || "đã được thêm vào nhóm"}: bấm link trong email mời, hoặc mở link trên và bấm “Tạo tài khoản”.`,
+      "Mật khẩu nhóm mình sẽ gửi riêng.",
+    ].join("\n");
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Đã sao chép lời mời. Dán vào Zalo hoặc tin nhắn để gửi.");
+    } catch (e) {
+      prompt("Sao chép lời mời dưới đây:", text);
+    }
+  }
+
+  async function openAdmin() {
     $("#memberError").textContent = "";
-    $("#membersDialog").showModal();
+    $("#groupPassError").textContent = "";
+    showView("admin");
     await renderMembers();
   }
 
   async function renderMembers() {
     const st = state.store;
     const list = $("#memberList");
+    const me = (st.session.email || "").toLowerCase();
     try {
-      const rows = await st.listMembers();
-      list.replaceChildren(...rows.map((m) => el("li", {},
-        el("span", { class: "m-main", text: m.name ? `${m.name} · ${m.email}` : m.email }),
-        el("span", { class: "pill" + (m.role === "admin" ? " s-da_nop" : ""), text: m.role === "admin" ? "Quản trị" : "Thành viên" }),
-        m.email === (st.session.email || "").toLowerCase()
-          ? el("span", { class: "muted small", text: "(bạn)" })
-          : el("button", { type: "button", class: "btn link danger", text: "Gỡ", onclick: async () => {
+      const [rows, status] = await Promise.all([st.listMembers(), st.memberStatus()]);
+      $("#memberCount").textContent = `Thành viên (${rows.length})`;
+      list.replaceChildren(...rows.map((m) => {
+        const stt = status && status[m.email];
+        const isMe = m.email === me;
+        const role = el("select", { "aria-label": "Quyền của " + m.email, disabled: isMe ? true : null },
+          el("option", { value: "member", text: "Thành viên" }), el("option", { value: "admin", text: "Quản trị" }));
+        role.value = m.role;
+        role.addEventListener("change", async () => {
+          try {
+            await st.setMemberRole(m.email, role.value);
+            toast(`Đã đổi quyền ${m.email}.`);
+          } catch (err) {
+            role.value = m.role;
+            $("#memberError").textContent = err.message;
+          }
+        });
+        const statusCell = !status
+          ? el("span", { class: "muted small", text: "—" })
+          : stt && stt.joined
+            ? el("span", { class: "pill ok", text: "Đã tham gia", title: stt.last_sign_in_at ? "Đăng nhập gần nhất: " + new Date(stt.last_sign_in_at).toLocaleString("vi-VN") : "" })
+            : el("span", { class: "pill s-sua_bai", text: "Chưa tham gia" });
+        const actions = el("div", { class: "actions" },
+          el("button", { type: "button", class: "btn link", text: "Sao chép lời mời", onclick: () => copyText(inviteText(m.email)) }),
+          isMe ? null : el("button", { type: "button", class: "btn link", text: "Gửi lại email mời", onclick: async () => {
+            try { await st.inviteMember(m.email); toast(`Đã gửi email mời tới ${m.email}.`); } catch (err) { $("#memberError").textContent = err.message; }
+          } }),
+          isMe ? el("span", { class: "muted small", text: "(bạn)" }) : el("button", { type: "button", class: "btn link danger", text: "Gỡ", onclick: async () => {
             if (!confirm(`Gỡ ${m.email} khỏi nhóm? Người này sẽ không xem được dữ liệu nữa.`)) return;
-            try { await st.removeMember(m.email); await renderMembers(); } catch (err) { $("#memberError").textContent = err.message; }
-          } }))));
+            try { await st.removeMember(m.email); toast(`Đã gỡ ${m.email}.`); await renderMembers(); } catch (err) { $("#memberError").textContent = err.message; }
+          } }));
+        return el("tr", {},
+          el("td", {}, el("div", { class: "t-main", text: m.name || m.email }), m.name ? el("div", { class: "muted small", text: m.email }) : null),
+          el("td", {}, role),
+          el("td", {}, statusCell),
+          el("td", { class: "num" }, actions));
+      }));
     } catch (err) {
       $("#memberError").textContent = err.message;
     }
@@ -714,12 +764,20 @@
   async function addMember(e) {
     e.preventDefault();
     const f = $("#memberForm");
+    const invite = document.querySelector('input[name="invite"]').checked;
     $("#memberError").textContent = "";
+    const email = f.elements.email.value.trim().toLowerCase();
     try {
-      await state.store.addMember(f.elements.email.value, f.elements.name.value, f.elements.role.value);
+      await state.store.addMember(email, f.elements.name.value, f.elements.role.value);
       f.reset();
       await renderMembers();
-      toast("Đã thêm thành viên.");
+      if (!invite) return toast(`Đã thêm ${email}.`);
+      try {
+        await state.store.inviteMember(email);
+        toast(`Đã thêm và gửi email mời tới ${email}.`);
+      } catch (err) {
+        $("#memberError").textContent = `Đã thêm ${email} nhưng chưa gửi được email mời: ${err.message} Bấm “Sao chép lời mời” để gửi qua tin nhắn.`;
+      }
     } catch (err) {
       $("#memberError").textContent = err.message;
     }
@@ -731,6 +789,8 @@
     if (pw.length < 8) return ($("#pwError").textContent = "Mật khẩu cần ít nhất 8 ký tự.");
     try {
       await state.store.setPassword(pw);
+      localStorage.setItem("paper-tracker-pw-set-" + state.store.session.email, "1");
+      $("#pwForm").reset();
       $("#pwDialog").close();
       toast("Đã đổi mật khẩu.");
     } catch (err) {
@@ -748,7 +808,9 @@
     $("#lockForm").addEventListener("submit", submitLock);
     $("#groupPassForm").addEventListener("submit", changeGroupPass);
     $("#btnRetryAccess").addEventListener("click", enterCloud);
-    $("#btnMembers").addEventListener("click", openMembers);
+    $("#btnMembers").addEventListener("click", openAdmin);
+    $("#btnBackToList").addEventListener("click", () => { showView("main"); reload().catch(() => {}); });
+    $("#btnRefreshMembers").addEventListener("click", renderMembers);
     $("#memberForm").addEventListener("submit", addMember);
     $("#pwForm").addEventListener("submit", savePassword);
     document.addEventListener("visibilitychange", () => {
@@ -764,7 +826,12 @@
     setAuthMode("signin");
     if (r && r.error) { showView("auth"); $("#authError").textContent = r.error; return; }
     await enterCloud();
-    if (r && r.type === "recovery" && st.session) {
+    if (r && r.type && st.session) {
+      // recovery: đặt lại mật khẩu; magiclink / signup / invite: vào bằng link mời, gợi ý đặt mật khẩu.
+      const fromInvite = r.type !== "recovery";
+      if (fromInvite && localStorage.getItem("paper-tracker-pw-set-" + st.session.email)) return;
+      $("#pwTitle").textContent = fromInvite ? "Đặt mật khẩu đăng nhập" : "Đặt mật khẩu mới";
+      $("#pwIntro").hidden = !fromInvite;
       $("#pwError").textContent = "";
       $("#pwDialog").showModal();
     }

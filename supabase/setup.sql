@@ -126,6 +126,20 @@ grant select, insert, update, delete
 revoke all on function public.is_member(), public.is_admin() from anon, public;
 grant execute on function public.is_member(), public.is_admin() to authenticated;
 
+-- Cho tab Quản trị: ai trong danh sách đã tạo tài khoản / đăng nhập (chỉ quản trị xem được).
+create or replace function public.member_status()
+returns table (email text, joined boolean, last_sign_in_at timestamptz)
+language sql stable security definer set search_path = public, auth as $$
+  select m.email,
+         (u.id is not null and u.email_confirmed_at is not null) as joined,
+         u.last_sign_in_at
+  from public.members m
+  left join auth.users u on lower(u.email) = m.email
+  where public.is_admin();
+$$;
+revoke all on function public.member_status() from anon, public;
+grant execute on function public.member_status() to authenticated;
+
 -- Người quản trị đầu tiên. SỬA EMAIL Ở ĐÂY rồi mới chạy.
 insert into public.members (email, name, role)
 values (lower('email-cua-ban@example.com'), 'Quản trị', 'admin')

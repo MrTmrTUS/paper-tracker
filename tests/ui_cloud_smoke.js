@@ -142,13 +142,33 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   }
   assert(d.articles[0].payload.startsWith("v1.") && d.goals[0].payload.startsWith("v1."));
 
-  // 5. Thêm thành viên b.
+  // 5. Tab Quản trị: thêm b (không gửi mail), thêm c (có gửi email mời), đổi quyền, gỡ.
+  const mrows = () => w.document.querySelectorAll("#memberList tr").length;
   $(w, "#btnMembers").click();
-  await waitFor(() => w.document.querySelectorAll("#memberList li").length === 1, "danh sách thành viên");
+  await waitFor(() => shown(w, "#adminView") && mrows() === 1, "tab Quản trị");
+  assert(!shown(w, "#mainView"));
+  assert.match($(w, "#memberList").textContent, /\(bạn\).*|Đã tham gia/);
+  assert($(w, "#memberList select").disabled, "không tự đổi quyền của mình");
   const mf = $(w, "#memberForm");
+  w.document.querySelector('input[name="invite"]').checked = false;
+  mf.elements.email.value = "khong-phai-email";
+  await submit(w, "#memberForm", () => $(w, "#memberError").textContent, "báo email sai");
+  assert.match($(w, "#memberError").textContent, /Email không hợp lệ/);
   mf.elements.email.value = "B@Test.com";
-  await submit(w, "#memberForm", () => w.document.querySelectorAll("#memberList li").length === 2, "thêm thành viên");
-  $(w, "#membersDialog").close();
+  await submit(w, "#memberForm", () => mrows() === 2, "thêm thành viên b");
+  w.document.querySelector('input[name="invite"]').checked = true;
+  mf.elements.email.value = "c@test.com";
+  mf.elements.name.value = "Bạn C";
+  await submit(w, "#memberForm", () => mrows() === 3 && /email mời/.test($(w, "#toast").textContent), "mời c");
+  const rowOf = (email) => [...w.document.querySelectorAll("#memberList tr")].find((r) => r.textContent.includes(email));
+  assert.match(rowOf("c@test.com").textContent, /Bạn C.*Chưa tham gia/s);
+  const sel = rowOf("c@test.com").querySelector("select");
+  sel.value = "admin";
+  sel.dispatchEvent(new w.Event("change"));
+  await waitFor(() => /Đã đổi quyền/.test($(w, "#toast").textContent), "đổi quyền c");
+  assert.strictEqual((await dump()).vault !== null, true);
+  $(w, "#btnBackToList").click();
+  await waitFor(() => shown(w, "#mainView") && rows(w) === 1, "về danh sách");
 
   // 6. Tải lại trang: vẫn đăng nhập và không phải nhập lại mật khẩu nhóm.
   save(w); w.close();
@@ -164,8 +184,9 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   assert.match($(w, "#lockTitle").textContent, /Nhập mật khẩu nhóm/);
   await lock(w, GROUP, null, () => shown(w, "#mainView") && rows(w) === 1);
 
-  // 8. Quản trị đổi mật khẩu nhóm.
+  // 8. Quản trị đổi mật khẩu nhóm (trong tab Quản trị).
   $(w, "#btnMembers").click();
+  await waitFor(() => shown(w, "#adminView"), "tab Quản trị");
   const gp = $(w, "#groupPassForm");
   gp.elements.old.value = "sai-mat-khau-nhom";
   gp.elements.pass.value = GROUP2; gp.elements.pass2.value = GROUP2;
@@ -174,7 +195,6 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   gp.elements.old.value = GROUP;
   gp.elements.pass.value = GROUP2; gp.elements.pass2.value = GROUP2;
   await submit(w, "#groupPassForm", () => !$(w, "#groupPassError").textContent && !gp.elements.old.value, "đổi mật khẩu nhóm");
-  $(w, "#membersDialog").close();
   $(w, "#btnLogout").click();
   await waitFor(() => shown(w, "#authView"), "đăng xuất");
   w.close();
@@ -202,6 +222,18 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   await confirmEmail("la@test.com");
   await auth(w, "signin", "la@test.com", "matkhau789", () => shown(w, "#noAccessView"));
   assert(!shown(w, "#mainView") && !shown(w, "#lockView"));
+  w.close();
+
+  // 10b. c vào bằng link trong email mời: tự có tài khoản, được gợi ý đặt mật khẩu, nhập mật khẩu nhóm.
+  const magic = await (await fetch(`${MOCK}/__magic?email=c@test.com`)).json();
+  storage = {}; idb = new IDBFactory();
+  w = await openPage("test-anon-key", `#access_token=${magic.access_token}&refresh_token=${magic.refresh_token}&expires_in=3600&type=magiclink`);
+  await waitFor(() => $(w, "#pwDialog").open && shown(w, "#lockView"), "gợi ý đặt mật khẩu sau khi vào bằng link mời");
+  assert.match($(w, "#pwTitle").textContent, /Đặt mật khẩu đăng nhập/);
+  $(w, "#pwForm").elements.password.value = "matkhau-c-123";
+  await submit(w, "#pwForm", () => !$(w, "#pwDialog").open, "c đặt mật khẩu");
+  await lock(w, GROUP2, null, () => shown(w, "#mainView") && rows(w) === 1);
+  assert(shown(w, "#btnMembers"), "c đã được nâng lên quản trị");
   w.close();
 
   // 11. Link đặt lại mật khẩu trong email -> hộp đặt mật khẩu mới, token bị xóa khỏi địa chỉ.

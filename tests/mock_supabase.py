@@ -22,6 +22,7 @@ members = {"namu@test.com": {"email": "namu@test.com", "name": "Quản trị", "
 articles = {}
 goals = {}
 vault = {}
+otp_sent = set()
 ids = itertools.count(1)
 STATUSES = {"dang_viet", "da_nop", "phan_bien", "sua_bai", "chap_nhan", "da_dang", "tu_choi"}
 EXPIRES = int(sys.argv[2]) if len(sys.argv) > 2 else 3600
@@ -63,6 +64,11 @@ class H(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/__dump":
             return self.send(200, {"articles": list(articles.values()), "goals": list(goals.values()), "vault": vault.get(1)})
+        if u.path == "/__magic":  # giả lập bấm link trong email mời
+            if q["email"] not in otp_sent:
+                return self.send(404, {})
+            users.setdefault(q["email"], {"password": None})["confirmed"] = True
+            return self.send(200, issue(q["email"]))
         if u.path == "/__confirm":
             users[q["email"]]["confirmed"] = True
             return self.send(200, {})
@@ -97,6 +103,11 @@ class H(BaseHTTPRequestHandler):
                 if not email:
                     return self.send(400, {"error_description": "Invalid Refresh Token"})
                 return self.send(200, issue(email))
+        if path == "otp":
+            b = self.body()
+            otp_sent.add(b["email"])
+            users.setdefault(b["email"], {"password": None, "confirmed": False})
+            return self.send(200, {})
         if path == "recover":
             return self.send(200, {})
         me = self.who()
@@ -117,6 +128,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(401, {"code": "PGRST301", "message": "JWT expired"})
         member = me in members
         admin = member and members[me]["role"] == "admin"
+        if table == "rpc/member_status":
+            if not admin:
+                return self.send(200, [])
+            return self.send(200, [{"email": e, "joined": bool(users.get(e, {}).get("confirmed")), "last_sign_in_at": None} for e in members])
         store = {"members": members, "paper_articles": articles, "paper_goals": goals, "paper_vault": vault}.get(table)
         if store is None:
             return self.send(404, {"message": "no table"})

@@ -642,6 +642,30 @@
       const row = { email: e, name: String(name || "").trim().slice(0, 200), role: role === "admin" ? "admin" : "member" };
       return this._rest("POST", "members?on_conflict=email", row, "resolution=merge-duplicates,return=representation");
     }
+    async setMemberRole(email, role) {
+      const out = await this._rest("PATCH", "members?email=eq." + encodeURIComponent(String(email).toLowerCase()),
+        { role: role === "admin" ? "admin" : "member" }, "return=representation");
+      if (!out || !out.length) throw new ValidationError("Không đổi được quyền.");
+      return out[0];
+    }
+    async setMemberName(email, name) {
+      await this._rest("PATCH", "members?email=eq." + encodeURIComponent(String(email).toLowerCase()),
+        { name: String(name || "").trim().slice(0, 200) }, "return=minimal");
+    }
+    /* Ai đã tham gia. Trả null nếu Supabase chưa có hàm member_status (chạy setup.sql bản cũ). */
+    async memberStatus() {
+      try {
+        const rows = await this._rest("POST", "rpc/member_status", {});
+        return Object.fromEntries((rows || []).map((r) => [r.email, r]));
+      } catch (e) {
+        return null;
+      }
+    }
+    /* Gửi email mời: link đăng nhập một lần, tự tạo tài khoản nếu chưa có. */
+    async inviteMember(email) {
+      const e = String(email || "").trim().toLowerCase();
+      await this._auth("POST", "otp?redirect_to=" + encodeURIComponent(this.redirectUrl()), { email: e, create_user: true });
+    }
     async removeMember(email) {
       await this._rest("DELETE", "members?email=eq." + encodeURIComponent(String(email).toLowerCase()));
     }
