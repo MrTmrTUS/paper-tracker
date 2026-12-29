@@ -188,6 +188,7 @@ chay.bat          Mở app trên Windows
 docs/             Giao diện web (GitHub Pages phục vụ thư mục này)
   index.html, style.css
   brand/          Logo, biểu tượng Keel & Needle
+  fonts/          Font Lora và Be Vietnam Pro (SIL OFL), đủ dấu tiếng Việt
   config.js       Điền Supabase để dùng chung (để trống = lưu trong trình duyệt)
   store.js        Lớp dữ liệu: tự chọn SQLite (app.py) → Supabase (nếu có config) → trình duyệt
   app.js          Giao diện
