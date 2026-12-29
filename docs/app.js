@@ -1,6 +1,7 @@
 (function () {
   "use strict";
   const S = window.PaperStore;
+  const J = window.PaperJournals;
   const $ = (sel) => document.querySelector(sel);
   const STATUS_LABEL = Object.fromEntries(S.STATUSES);
   const money = new Intl.NumberFormat("vi-VN");
@@ -14,6 +15,8 @@
     search: "",
     status: "",
     editingId: null,
+    journal: null, // thông tin tạp chí tra được của bài đang mở
+    journalName: "", // tên tạp chí lúc gắn thông tin, để biết khi người dùng gõ sang tạp chí khác
   };
 
   /* ---------------- helpers ---------------- */
@@ -148,7 +151,7 @@
         el("tr", { tabindex: "0", onclick: () => openArticle(a), onkeydown: (e) => { if (e.key === "Enter") openArticle(a); } },
           el("td", { class: "title-cell" },
             el("div", { class: "t-main", text: a.title }),
-            el("div", { class: "t-sub muted small", text: [a.product_type, a.journal_name, state.view === "all" ? "Tháng " + monthLabel(a.goal_month) : "", a.updated_by ? "sửa bởi " + a.updated_by.split("@")[0] : ""].filter(Boolean).join(" · ") })),
+            el("div", { class: "t-sub muted small", text: [a.product_type, a.journal_name, a.journal && a.journal.hijacked ? "⚠ tạp chí nghi bị giả mạo" : "", state.view === "all" ? "Tháng " + monthLabel(a.goal_month) : "", a.updated_by ? "sửa bởi " + a.updated_by.split("@")[0] : ""].filter(Boolean).join(" · ") })),
           el("td", {}, el("span", { class: `pill s-${a.status}`, text: STATUS_LABEL[a.status] })),
           el("td", { text: fmtDate(a.start_date) }),
           el("td", { text: fmtDate(a.submit_date) }),
@@ -187,6 +190,7 @@
     f.elements.bonus_amount.value = data.bonus_amount ? money.format(data.bonus_amount) : "";
     const rows = $("#peopleRows");
     rows.replaceChildren(...(data.participants.length ? data.participants : [{ name: "", role: "" }]).map(personRow));
+    setArticleJournal(data.journal || null, data.journal_name || "");
     $("#articleDialog").showModal();
     f.elements.title.focus();
   }
@@ -202,6 +206,7 @@
       participants: [...document.querySelectorAll("#peopleRows .person")].map((r) => ({
         name: r.querySelector('[name="p_name"]').value, role: r.querySelector('[name="p_role"]').value,
       })),
+      journal: state.journal,
     };
   }
 
@@ -258,6 +263,153 @@
     }
   }
 
+
+  /* ---------------- tra cứu tạp chí (bản 2) ---------------- */
+  const GROUPS = [["info", "Thông tin & xếp hạng"], ["guide", "Quy định tác giả"], ["template", "Template"]];
+  const RATE_KEY = "paper-tracker-usd-rate";
+  const jl = { results: [], picked: null, forArticle: false, source: "" };
+
+  function linkList(name, meta) {
+    const all = J.links(name, meta);
+    const frag = document.createDocumentFragment();
+    for (const [g, label] of GROUPS) {
+      const items = all.filter((l) => l.group === g);
+      if (!items.length) continue;
+      frag.append(el("h4", { text: label }), el("ul", { class: "jl-links" },
+        items.map((l) => el("li", {},
+          el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", text: l.label }),
+          l.kind === "search" ? el("span", { class: "kind", text: "tìm kiếm" }) : null))));
+    }
+    return frag;
+  }
+
+  function warnings(meta) {
+    const out = [];
+    if (meta && meta.hijacked) out.push(el("p", { class: "jl-warn", text: "OpenAlex đánh dấu tạp chí này nghi bị giả mạo (hijacked). Chỉ nộp qua trang chính thức, kiểm tra kỹ địa chỉ web và danh sách Scopus/Web of Science trước khi trả phí." }));
+    return out;
+  }
+
+  function renderJournalCard() {
+    const card = $("#journalCard");
+    const meta = state.journal;
+    card.hidden = !meta;
+    if (!meta) return card.replaceChildren();
+    const name = $("#articleForm").elements.journal_name.value.trim() || state.journalName;
+    card.replaceChildren(
+      el("div", { class: "jcard-head" },
+        el("span", { class: "muted small", text: J.summary(meta).join(" · ") || "Đã gắn thông tin tạp chí" }),
+        el("button", { type: "button", class: "btn link", text: "Bỏ thông tin tra cứu", onclick: () => setArticleJournal(null, "") })),
+      ...warnings(meta),
+      linkList(name, meta));
+  }
+
+  function setArticleJournal(meta, name) {
+    state.journal = meta ? S.cleanJournal(meta) : null;
+    state.journalName = state.journal ? name : "";
+    renderJournalCard();
+  }
+
+  function openJournal(forArticle) {
+    jl.forArticle = forArticle;
+    const f = $("#journalForm");
+    const q = forArticle ? $("#articleForm").elements.journal_name.value.trim() : "";
+    f.elements.q.value = q;
+    $("#journalError").textContent = "";
+    $("#journalResults").replaceChildren();
+    showResults();
+    $("#jlUse").textContent = forArticle ? "Dùng cho bài này" : "Thêm bài với tạp chí này";
+    const rate = localStorage.getItem(RATE_KEY) || "";
+    $("#jlRate").value = rate ? money.format(Number(rate)) : "";
+    $("#jlApc").checked = false;
+    $("#journalDialog").showModal();
+    f.elements.q.focus();
+    if (q.length >= 2) runLookup();
+  }
+
+  function showResults() {
+    $("#journalResults").hidden = false;
+    $("#journalDetail").hidden = true;
+    $("#journalFoot").hidden = true;
+    jl.picked = null;
+  }
+
+  async function runLookup(e) {
+    if (e) e.preventDefault();
+    const q = $("#journalForm").elements.q.value;
+    const btn = $("#jlSubmit");
+    $("#journalError").textContent = "";
+    showResults();
+    const list = $("#journalResults");
+    list.replaceChildren(el("li", { class: "muted small", text: "Đang tra…" }));
+    btn.disabled = true;
+    try {
+      const r = await J.search(q);
+      jl.results = r.results;
+      jl.source = r.source;
+      renderResults();
+    } catch (err) {
+      list.replaceChildren();
+      $("#journalError").textContent = err.message || String(err);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderResults() {
+    const list = $("#journalResults");
+    if (!jl.results.length) {
+      return list.replaceChildren(el("li", { class: "muted small", text: "Không tìm thấy tạp chí nào. Thử tên đầy đủ bằng tiếng Anh, hoặc ISSN (dạng 1234-5678)." }));
+    }
+    const src = jl.source === "crossref" ? "Kết quả từ Crossref (OpenAlex không trả lời được), thông tin ít hơn." : "";
+    list.replaceChildren(
+      ...(src ? [el("li", { class: "muted small", text: src })] : []),
+      ...jl.results.map((r, i) => el("li", {},
+        el("button", { type: "button", onclick: () => pickResult(i) },
+          el("div", { class: "jl-name" }, r.name, r.meta.hijacked ? el("span", { class: "tag-warn", text: "  ⚠ nghi giả mạo" }) : null),
+          el("div", { class: "jl-sub", text: J.summary(r.meta).join(" · ") })))));
+  }
+
+  function pickResult(i) {
+    const r = jl.results[i];
+    if (!r) return;
+    jl.picked = r;
+    const m = r.meta;
+    const d = $("#journalDetail");
+    const facts = [];
+    if (m.topics && m.topics.length) facts.push(el("p", { class: "muted small", text: "Chủ đề chính: " + m.topics.join("; ") }));
+    d.replaceChildren(
+      el("h3", { text: r.name }),
+      el("p", { class: "muted small", text: J.summary(m).join(" · ") }),
+      ...facts,
+      ...warnings(m),
+      linkList(r.name, m),
+      el("p", { class: "jl-hint", text: "Quy định và phí có thể đã đổi. Luôn đọc trang hướng dẫn tác giả chính thức trước khi nộp. Link có chữ “tìm kiếm” là link tìm, không phải trang chính thức." }));
+    $("#journalResults").hidden = true;
+    d.hidden = false;
+    $("#journalFoot").hidden = false;
+    $("#jlApcWrap").hidden = !m.apc_usd;
+  }
+
+  async function useJournal() {
+    const r = jl.picked;
+    if (!r) return;
+    let fee = null;
+    if ($("#jlApc").checked && r.meta.apc_usd) {
+      const rate = Number($("#jlRate").value.replace(/[^\d]/g, ""));
+      if (!rate) return ($("#journalError").textContent = "Nhập tỉ giá (số đồng cho 1 USD) để ghi APC vào phí nộp.");
+      localStorage.setItem(RATE_KEY, String(rate));
+      fee = Math.round(r.meta.apc_usd * rate);
+    }
+    $("#journalDialog").close();
+    if (!jl.forArticle) openArticle(null);
+    const f = $("#articleForm");
+    f.elements.journal_name.value = r.name;
+    if (r.meta.homepage) f.elements.journal_url.value = r.meta.homepage;
+    if (fee !== null) f.elements.submission_fee.value = money.format(fee);
+    setArticleJournal(r.meta, r.name);
+    toast("Đã điền thông tin tạp chí vào bài. Bấm Lưu để giữ lại.");
+  }
+
   /* ---------------- export / import ---------------- */
   function exportBackup() {
     const data = {
@@ -288,7 +440,7 @@
   }
 
   function exportCsv() {
-    const head = ["Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "Trạng thái", "Tháng mục tiêu",
+    const head = ["Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái", "Tháng mục tiêu",
       "Ngày bắt đầu", "Ngày nộp", "Người tham gia", "Phí nộp (VND)", "Thưởng mục tiêu (VND)", "Thông tin"];
     const esc = (v) => {
       let s = String(v ?? "");
@@ -297,7 +449,9 @@
     };
     const lines = [head.map(esc).join(",")];
     for (const a of visibleArticles()) {
-      lines.push([a.title, a.product_type, a.journal_name, a.journal_url, STATUS_LABEL[a.status], a.goal_month,
+      const j = a.journal || {};
+      lines.push([a.title, a.product_type, a.journal_name, a.journal_url, (j.issn || []).join(", "), j.publisher || "",
+        STATUS_LABEL[a.status], a.goal_month,
         fmtDate(a.start_date), fmtDate(a.submit_date),
         a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "")).join("; "),
         a.submission_fee, a.bonus_amount, a.info].map(esc).join(","));
@@ -344,6 +498,20 @@
     document.querySelectorAll(".seg-btn").forEach((b) => b.addEventListener("click", () => { state.view = b.dataset.view; render(); }));
     $("#search").addEventListener("input", (e) => { state.search = e.target.value; renderRows(); });
     $("#statusFilter").addEventListener("change", (e) => { state.status = e.target.value; renderRows(); });
+
+    $("#btnJournal").addEventListener("click", () => openJournal(false));
+    $("#btnLookup").addEventListener("click", () => openJournal(true));
+    $("#journalForm").addEventListener("submit", runLookup);
+    $("#jlBack").addEventListener("click", () => { showResults(); renderResults(); });
+    $("#jlUse").addEventListener("click", useJournal);
+    $("#jlRate").addEventListener("blur", (e) => {
+      const d = e.target.value.replace(/[^\d]/g, "");
+      e.target.value = d ? money.format(Number(d)) : "";
+    });
+    // Gõ sang tạp chí khác thì bỏ thông tin tra cứu cũ, để khỏi gắn nhầm.
+    $("#articleForm").elements.journal_name.addEventListener("input", (e) => {
+      if (state.journal && e.target.value.trim().toLowerCase() !== state.journalName.trim().toLowerCase()) setArticleJournal(null, "");
+    });
 
     $("#btnExport").addEventListener("click", exportBackup);
     $("#fileImport").addEventListener("change", importBackup);

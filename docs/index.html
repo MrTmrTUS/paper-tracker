@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co https://api.openalex.org https://api.crossref.org; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="referrer" content="no-referrer">
   <title>Quản lý đăng bài báo</title>
   <link rel="stylesheet" href="style.css">
@@ -29,6 +29,7 @@
         Khôi phục<input type="file" id="fileImport" accept="application/json,.json" hidden>
       </label>
       <button class="btn ghost" id="btnCsv" title="Xuất danh sách đang xem ra Excel (CSV)">Xuất Excel</button>
+      <button class="btn ghost" id="btnJournal" title="Tra tạp chí theo tên hoặc ISSN: thông tin, phí APC, quy định tác giả, template">Tra tạp chí</button>
       <button class="btn primary" id="btnAdd">+ Thêm bài</button>
     </div>
   </header>
@@ -164,11 +165,15 @@
           <select name="status" id="statusSelect"></select>
         </label>
         <label>Tạp chí
-          <input name="journal_name" placeholder="Tên tạp chí / hội nghị">
+          <span class="with-btn">
+            <input name="journal_name" placeholder="Tên tạp chí / hội nghị hoặc ISSN">
+            <button type="button" class="btn ghost" id="btnLookup" title="Tra tạp chí: thông tin, phí APC, quy định tác giả, template">Tra</button>
+          </span>
         </label>
         <label>Link tạp chí
           <input name="journal_url" type="url" placeholder="https://…">
         </label>
+        <div class="span2 jcard" id="journalCard" hidden></div>
         <label>Ngày bắt đầu làm
           <input name="start_date" type="date">
         </label>
@@ -232,6 +237,32 @@
     </form>
   </dialog>
 
+  <dialog id="journalDialog">
+    <div class="dlg-head">
+      <h2>Tra tạp chí</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Đóng">×</button>
+    </div>
+    <form class="jl-search" id="journalForm" novalidate>
+      <input name="q" type="search" placeholder="Tên tạp chí hoặc ISSN, VD: Energy Reports, 2352-4847" aria-label="Tên tạp chí hoặc ISSN" autocomplete="off">
+      <button type="submit" class="btn primary" id="jlSubmit">Tra</button>
+    </form>
+    <p class="muted small jl-note">Chỉ chữ bạn gõ ở ô này được gửi tới nguồn dữ liệu mở OpenAlex (dự phòng: Crossref). Dữ liệu bài báo không được gửi đi.</p>
+    <p class="form-error" id="journalError" role="alert"></p>
+    <div class="jl-body">
+      <ul class="jl-results" id="journalResults"></ul>
+      <div class="jl-detail" id="journalDetail" hidden></div>
+    </div>
+    <div class="dlg-foot" id="journalFoot" hidden>
+      <button type="button" class="btn link" id="jlBack">‹ Kết quả khác</button>
+      <span class="spacer"></span>
+      <label class="jl-apc" id="jlApcWrap" hidden>
+        <input type="checkbox" id="jlApc"> Ghi APC vào phí nộp, tỉ giá
+        <input id="jlRate" inputmode="numeric" placeholder="đ / 1 USD" aria-label="Tỉ giá đồng trên 1 USD">
+      </label>
+      <button type="button" class="btn primary" id="jlUse">Dùng cho bài này</button>
+    </div>
+  </dialog>
+
   <dialog id="membersDialog">
     <div class="dlg-head">
       <h2>Thành viên nhóm</h2>
@@ -276,6 +307,7 @@
 
   <script src="config.js"></script>
   <script src="store.js"></script>
+  <script src="journals.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

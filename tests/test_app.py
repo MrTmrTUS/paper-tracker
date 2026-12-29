@@ -139,3 +139,44 @@ class ServerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JournalTest(unittest.TestCase):
+    """Bản 2: thông tin tạp chí lưu kèm bài, và nâng cấp tệp dữ liệu của bản 1."""
+
+    def test_clean_journal(self):
+        j = app.clean_journal({
+            "source": "openalex", "source_id": "S2898434319", "issn_l": "23524847", "issn": ["2352-4847", "bad"],
+            "publisher": "Elsevier BV", "homepage": "javascript:alert(1)", "apc_usd": 3700.0, "h_index": True,
+            "is_oa": "yes", "hijacked": True, "country": "nl", "topics": ["A", 3, " "], "checked_at": "2026-12-29",
+        })
+        self.assertEqual(j["issn_l"], "2352-4847")
+        self.assertEqual(j["issn"], ["2352-4847"])
+        self.assertEqual(j["homepage"], "")
+        self.assertEqual(j["apc_usd"], 3700)
+        self.assertIsNone(j["h_index"])
+        self.assertFalse(j["is_oa"])
+        self.assertTrue(j["hijacked"])
+        self.assertEqual(j["country"], "")
+        self.assertEqual(j["topics"], ["A"])
+        self.assertIsNone(app.clean_journal({"foo": 1}))
+        self.assertIsNone(app.clean_journal("x"))
+
+    def test_upgrade_v1_db_and_roundtrip(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / "old.db"
+            con = sqlite3.connect(db)  # bảng articles của bản 1 (chưa có cột journal_meta)
+            con.executescript(app.SCHEMA.replace("    journal_meta  TEXT NOT NULL DEFAULT '',\n", ""))
+            con.execute("INSERT INTO articles (title, goal_month, created_at, updated_at) VALUES ('Cũ', '2026-12', 'x', 'x')")
+            con.commit()
+            con.close()
+            s = app.Store(db)
+            try:
+                old = s.list_articles()[0]
+                self.assertIsNone(old["journal"])
+                new = s.update_article(old["id"], {**old, "journal": {"source": "openalex", "issn": ["2352-4847"], "publisher": "E"}})
+                self.assertEqual(new["journal"]["issn"], ["2352-4847"])
+                self.assertIn("2352-4847", app.articles_csv(s.list_articles()))
+            finally:
+                s.conn.close()

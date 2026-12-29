@@ -1,4 +1,4 @@
-"""Quản lý đăng bài báo - bản MVP 1.
+"""Quản lý đăng bài báo - bản 2 (thêm tra cứu tạp chí).
 
 Chạy:  python app.py      (mở trình duyệt tại http://127.0.0.1:8770)
 Chỉ dùng thư viện chuẩn của Python 3.8+, dữ liệu lưu trong data/papers.db (SQLite).
@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 STATIC_DIR = BASE_DIR / "docs"  # cùng thư mục GitHub Pages dùng
 DEFAULT_DB = Path(os.environ.get("PAPER_DB", Path(__file__).resolve().parent / "data" / "papers.db"))
@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS articles (
     info          TEXT NOT NULL DEFAULT '',
     submission_fee INTEGER NOT NULL DEFAULT 0,
     bonus_amount  INTEGER NOT NULL DEFAULT 0,
+    journal_meta  TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL
 );
@@ -77,7 +78,10 @@ CREATE TABLE IF NOT EXISTS goals (
     note         TEXT NOT NULL DEFAULT ''
 );
 """
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
+# Trình duyệt chỉ được gọi tới máy này và 2 nguồn tra cứu tạp chí (bản 2).
+CSP = ("default-src 'self'; style-src 'self'; img-src 'self' data:; "
+       "connect-src 'self' https://api.openalex.org https://api.crossref.org")
 
 
 class ValidationError(Exception):
@@ -94,6 +98,10 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(articles)")}
+        if "journal_meta" not in cols:  # dữ liệu từ bản 1
+            self.conn.execute("ALTER TABLE articles ADD COLUMN journal_meta TEXT NOT NULL DEFAULT ''")
+        self.conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (SCHEMA_VERSION,))
         self.conn.execute(
             "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
         )
@@ -115,6 +123,7 @@ class Store:
             people = self._participants_for([r["id"] for r in rows])
         for r in rows:
             r["participants"] = people.get(r["id"], [])
+            r["journal"] = _load_journal(r.pop("journal_meta", ""))
         return rows
 
     def get_article(self, article_id: int) -> dict | None:
@@ -124,6 +133,7 @@ class Store:
                 return None
             out = dict(row)
             out["participants"] = self._participants_for([article_id]).get(article_id, [])
+        out["journal"] = _load_journal(out.pop("journal_meta", ""))
         return out
 
     def _participants_for(self, ids: list[int]) -> dict[int, list[dict]]:
@@ -146,10 +156,10 @@ class Store:
             cur = self.conn.execute(
                 """INSERT INTO articles (title, product_type, journal_name, journal_url, status,
                    goal_month, start_date, submit_date, info, submission_fee, bonus_amount,
-                   created_at, updated_at)
+                   journal_meta, created_at, updated_at)
                    VALUES (:title, :product_type, :journal_name, :journal_url, :status, :goal_month,
-                   :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :now, :now)""",
-                {**clean, "now": now},
+                   :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :journal_meta, :now, :now)""",
+                {**clean, "journal_meta": _dump_journal(clean["journal"]), "now": now},
             )
             new_id = cur.lastrowid
             self._save_participants(new_id, clean["participants"])
@@ -165,8 +175,8 @@ class Store:
                    journal_name=:journal_name, journal_url=:journal_url, status=:status,
                    goal_month=:goal_month, start_date=:start_date, submit_date=:submit_date,
                    info=:info, submission_fee=:submission_fee, bonus_amount=:bonus_amount,
-                   updated_at=:now WHERE id=:id""",
-                {**clean, "now": now, "id": article_id},
+                   journal_meta=:journal_meta, updated_at=:now WHERE id=:id""",
+                {**clean, "journal_meta": _dump_journal(clean["journal"]), "now": now, "id": article_id},
             )
             if cur.rowcount == 0:
                 return None
@@ -236,10 +246,11 @@ class Store:
                     cur = self.conn.execute(
                         """INSERT INTO articles (title, product_type, journal_name, journal_url, status,
                            goal_month, start_date, submit_date, info, submission_fee, bonus_amount,
-                           created_at, updated_at)
+                           journal_meta, created_at, updated_at)
                            VALUES (:title, :product_type, :journal_name, :journal_url, :status, :goal_month,
-                           :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :created, :updated)""",
-                        {**c, "created": str(raw.get("created_at") or now)[:25],
+                           :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :journal_meta,
+                           :created, :updated)""",
+                        {**c, "journal_meta": _dump_journal(c["journal"]), "created": str(raw.get("created_at") or now)[:25],
                          "updated": str(raw.get("updated_at") or now)[:25]},
                     )
                     self._save_participants(cur.lastrowid, c["participants"])
@@ -319,6 +330,80 @@ def clean_date(value, label: str) -> str | None:
     return value
 
 
+ISSN_RE = re.compile(r"^(\d{4})-?(\d{3}[\dXx])$")
+
+
+def norm_issn(value) -> str:
+    m = ISSN_RE.match(str(value or "").strip())
+    return f"{m.group(1)}-{m.group(2).upper()}" if m else ""
+
+
+def clean_journal(j) -> dict | None:
+    """Thông tin tạp chí tra được (bản 2). Giữ đúng các quy tắc như cleanJournal trong docs/store.js."""
+    if not isinstance(j, dict):
+        return None
+
+    def s(key: str, limit: int) -> str:
+        v = j.get(key)
+        return v.strip()[:limit] if isinstance(v, str) else ""
+
+    def whole(key: str, limit: int):
+        v = j.get(key)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None
+        if isinstance(v, float) and not v.is_integer():
+            return None
+        return int(v) if 0 <= v < limit else None
+
+    homepage = s("homepage", 1000)
+    if homepage and not re.match(r"^https?://[^\s/]+\.[^\s]*$", homepage, re.I):
+        homepage = ""
+    issn: list[str] = []
+    for v in j.get("issn") if isinstance(j.get("issn"), list) else []:
+        n = norm_issn(v)
+        if n and n not in issn:
+            issn.append(n)
+    source_id = str(j.get("source_id") or "")
+    country = str(j.get("country") or "")
+    checked = str(j.get("checked_at") or "")
+    topics = [t.strip()[:120] for t in (j.get("topics") if isinstance(j.get("topics"), list) else [])
+              if isinstance(t, str) and t.strip()][:5]
+    out = {
+        "source": j.get("source") if j.get("source") in ("openalex", "crossref") else "",
+        "source_id": source_id if re.fullmatch(r"S\d{1,15}", source_id) else "",
+        "issn_l": norm_issn(j.get("issn_l")),
+        "issn": issn[:4],
+        "publisher": s("publisher", 200),
+        "homepage": homepage,
+        "type": s("type", 30),
+        "country": country if re.fullmatch(r"[A-Z]{2}", country) else "",
+        "is_oa": j.get("is_oa") is True,
+        "in_doaj": j.get("in_doaj") is True,
+        "core": j.get("core") is True,
+        "hijacked": j.get("hijacked") is True,
+        "apc_usd": whole("apc_usd", 10**6),
+        "h_index": whole("h_index", 10**5),
+        "topics": topics,
+        "checked_at": checked if DATE_RE.match(checked) else "",
+    }
+    if not (out["source"] or out["issn_l"] or out["issn"] or out["publisher"] or out["homepage"]):
+        return None
+    return out
+
+
+def _dump_journal(j: dict | None) -> str:
+    return json.dumps(j, ensure_ascii=False) if j else ""
+
+
+def _load_journal(raw: str):
+    if not raw:
+        return None
+    try:
+        return clean_journal(json.loads(raw))
+    except ValueError:
+        return None
+
+
 def clean_article(data: dict) -> dict:
     if not isinstance(data, dict):
         raise ValidationError("Dữ liệu không hợp lệ.")
@@ -364,6 +449,7 @@ def clean_article(data: dict) -> dict:
         "submission_fee": to_int(data.get("submission_fee"), "Phí nộp"),
         "bonus_amount": to_int(data.get("bonus_amount"), "Tiền thưởng"),
         "participants": people[:50],
+        "journal": clean_journal(data.get("journal")),
     }
 
 
@@ -372,7 +458,7 @@ def articles_csv(arts: list[dict]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow([
-        "ID", "Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "Trạng thái",
+        "ID", "Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái",
         "Tháng mục tiêu", "Ngày bắt đầu", "Ngày nộp", "Người tham gia", "Phí nộp (VND)",
         "Thưởng mục tiêu (VND)", "Thông tin",
     ])
@@ -380,6 +466,7 @@ def articles_csv(arts: list[dict]) -> str:
         people = "; ".join(p["name"] + (f" ({p['role']})" if p["role"] else "") for p in a["participants"])
         w.writerow([
             a["id"], a["title"], a["product_type"], a["journal_name"], a["journal_url"],
+            ", ".join((a.get("journal") or {}).get("issn") or []), (a.get("journal") or {}).get("publisher", ""),
             labels.get(a["status"], a["status"]), a["goal_month"], a["start_date"] or "",
             a["submit_date"] or "", people, a["submission_fee"], a["bonus_amount"], a["info"],
         ])
@@ -511,7 +598,7 @@ class Handler(BaseHTTPRequestHandler):
         if ctype.startswith("text/") or ctype in ("application/javascript",):
             ctype += "; charset=utf-8"
         self._send(200, target.read_bytes(), ctype,
-                   {"Content-Security-Policy": "default-src 'self'; style-src 'self'; img-src 'self' data:"})
+                   {"Content-Security-Policy": CSP})
 
     def do_GET(self):
         self._route("GET")

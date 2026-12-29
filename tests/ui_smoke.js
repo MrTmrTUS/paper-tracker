@@ -7,14 +7,15 @@ const fs = require("fs");
 const path = require("path");
 const { JSDOM } = require("jsdom");
 const assert = require("assert");
+const { makeJournalFetch } = require("./fixtures/journal_fake_fetch");
+const journalCalls = [];
 
 const DOCS = path.join(__dirname, "..", "docs");
 const serverUrl = process.argv[2];
 
 async function boot() {
   const html = fs.readFileSync(path.join(DOCS, "index.html"), "utf8")
-    .replace('<script src="store.js"></script>', "")
-    .replace('<script src="app.js"></script>', "");
+    .replace(/<script src="[^"]+"><\/script>/g, "");
   const dom = new JSDOM(html, {
     url: serverUrl || "https://namu.github.io/paper-tracker/",
     runScripts: "outside-only",
@@ -28,11 +29,13 @@ async function boot() {
   w.URL.createObjectURL = () => "blob:x";
   w.URL.revokeObjectURL = () => {};
   w.HTMLAnchorElement.prototype.click = function () { w.__downloads = (w.__downloads || []).concat(this.download); };
-  w.fetch = serverUrl
-    ? (u, o) => fetch(new URL(u, w.location.href), o)
-    : () => Promise.reject(new Error("không có máy chủ"));
-  w.eval(fs.readFileSync(path.join(DOCS, "store.js"), "utf8"));
-  w.eval(fs.readFileSync(path.join(DOCS, "app.js"), "utf8"));
+  const journalFetch = makeJournalFetch(journalCalls);
+  w.fetch = (u, o) => {
+    const fake = journalFetch(new URL(u, w.location.href));
+    if (fake) return fake;
+    return serverUrl ? fetch(new URL(u, w.location.href), o) : Promise.reject(new Error("không có máy chủ"));
+  };
+  for (const f of ["store.js", "journals.js", "app.js"]) w.eval(fs.readFileSync(path.join(DOCS, f), "utf8"));
   await tick(w, 300);
   return w;
 }
@@ -141,16 +144,96 @@ function submit(w, sel) {
   await tick(w, 200);
   assert.strictEqual(doc.querySelectorAll("#rows tr").length, 1);
 
+
+  // Bản 2: tra tạp chí từ form bài, điền sẵn, ghi APC theo tỉ giá, lưu kèm bài.
+  $(w, "#btnAdd").click();
+  fill(w, { title: "Bài có tạp chí", journal_name: "energy reports" });
+  $(w, "#btnLookup").click();
+  assert($(w, "#journalDialog").open);
+  await tick(w, 120);
+  const results = doc.querySelectorAll("#journalResults li button");
+  assert.strictEqual(results.length, 2, "2 kết quả");
+  assert.match(results[1].textContent, /nghi giả mạo/);
+  assert(journalCalls.every((u) => !u.includes("B%C3%A0i") && !u.includes("Bài")), "không gửi tên bài đi");
+  assert(journalCalls.every((u) => u.startsWith("https://api.openalex.org/")), journalCalls.join("\n"));
+  results[0].click();
+  const detail = $(w, "#journalDetail").textContent;
+  assert.match(detail, /Elsevier BV/);
+  assert.match(detail, /APC 3,700 USD/);
+  const hrefs = [...doc.querySelectorAll("#journalDetail a")].map((a) => a.href);
+  assert(hrefs.includes("https://www.sciencedirect.com/journal/energy-reports/publish/guide-for-authors"), hrefs.join("\n"));
+  assert(hrefs.some((h) => h.startsWith("https://www.overleaf.com/latex/templates?q=")), "link template Overleaf");
+  assert(hrefs.includes("https://www.scimagojr.com/journalsearch.php?q=2352-4847"));
+  assert(!$(w, "#jlApcWrap").hidden);
+  $(w, "#jlApc").checked = true;
+  $(w, "#jlRate").value = "26.000";
+  $(w, "#jlUse").click();
+  assert(!$(w, "#journalDialog").open);
+  const af = $(w, "#articleForm");
+  assert.strictEqual(af.elements.journal_name.value, "Energy Reports");
+  assert.strictEqual(af.elements.journal_url.value, "https://www.journals.elsevier.com/energy-reports");
+  assert.strictEqual(af.elements.submission_fee.value, "96.200.000");
+  assert(!$(w, "#journalCard").hidden);
+  assert.match($(w, "#journalCard").textContent, /Hướng dẫn tác giả/);
+  submit(w, "#articleForm");
+  await tick(w, 200);
+  assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
+  let saved = state();
+  async function state() {
+    const arts = serverUrl ? await (await fetch(new URL("api/articles", serverUrl))).json()
+      : JSON.parse(w.localStorage.getItem("paper-tracker-v1")).articles;
+    return arts.find((a) => a.title === "Bài có tạp chí");
+  }
+  saved = await state();
+  assert.strictEqual(saved.journal.issn_l, "2352-4847");
+  assert.strictEqual(saved.journal.publisher, "Elsevier BV");
+  assert.strictEqual(saved.journal.apc_usd, 3700);
+  assert.strictEqual(saved.submission_fee, 96200000);
+
+  // Mở lại bài: thẻ tạp chí còn; gõ sang tạp chí khác thì bỏ thông tin cũ.
+  [...doc.querySelectorAll("#rows tr")].find((r) => r.textContent.includes("Bài có tạp chí")).click();
+  assert(!$(w, "#journalCard").hidden);
+  af.elements.journal_name.value = "Tạp chí khác";
+  af.elements.journal_name.dispatchEvent(new w.Event("input"));
+  assert($(w, "#journalCard").hidden);
+  $(w, "#articleDialog").close();
+
+  // Tra theo ISSN từ nút trên cùng, rồi "Thêm bài với tạp chí này".
+  $(w, "#btnJournal").click();
+  $(w, "#journalForm").elements.q.value = "23524847";
+  $(w, "#journalForm").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await tick(w, 120);
+  assert(journalCalls.includes("https://api.openalex.org/sources/issn:2352-4847"));
+  doc.querySelector("#journalResults li button").click();
+  assert.strictEqual($(w, "#jlUse").textContent, "Thêm bài với tạp chí này");
+  $(w, "#jlUse").click();
+  assert($(w, "#articleDialog").open);
+  assert.strictEqual($(w, "#articleForm").elements.journal_name.value, "Energy Reports");
+  assert.strictEqual($(w, "#articleForm").elements.submission_fee.value, "", "không ghi APC khi không chọn");
+  $(w, "#articleDialog").close();
+
+  // IEEE: link template IEEE; không thấy thì báo rõ.
+  const links = w.PaperJournals.links("IEEE Access", w.PaperStore.cleanJournal({ source: "openalex", publisher: "Institute of Electrical and Electronics Engineers", homepage: "http://ieeexplore.ieee.org/x" }));
+  assert(links.some((l) => l.group === "template" && l.url.includes("ieeeauthorcenter.ieee.org")));
+  $(w, "#btnJournal").click();
+  $(w, "#journalForm").elements.q.value = "khong co tap chi nay";
+  $(w, "#journalForm").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await tick(w, 120);
+  assert.match($(w, "#journalResults").textContent, /Không tìm thấy|Crossref/);
+  $(w, "#journalDialog").close();
+  assert.strictEqual(w.PaperStore.cleanJournal({ homepage: "javascript:alert(1)", source: "x" }), null, "chặn link lạ");
+  assert.strictEqual(w.PaperStore.cleanJournal({ source: "openalex", homepage: "javascript:alert(1)" }).homepage, "");
+
   // Mở lại trang: dữ liệu còn nguyên.
   if (mode === "browser") {
     const saved = JSON.parse(w.localStorage.getItem("paper-tracker-v1"));
-    assert.strictEqual(saved.articles.length, 1);
-    assert.strictEqual(saved.articles[0].participants.length, 2);
+    assert.strictEqual(saved.articles.length, 2);
+    assert.strictEqual(saved.articles.find((a) => a.title === "Bài thử 1").participants.length, 2);
     assert.strictEqual(saved.goals[thisMonth].target_count, 2);
   } else {
     const arts = await (await fetch(new URL("api/articles", serverUrl))).json();
-    assert.strictEqual(arts.length, 1);
-    assert.strictEqual(arts[0].status, "chap_nhan");
+    assert.strictEqual(arts.length, 2);
+    assert.strictEqual(arts.find((a) => a.title === "Bài thử 1").status, "chap_nhan");
   }
   console.log(`UI smoke (${mode}): OK`);
   w.close();

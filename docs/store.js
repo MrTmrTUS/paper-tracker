@@ -54,6 +54,43 @@
     return v;
   }
 
+  const ISSN_RE = /^(\d{4})-?(\d{3}[\dXx])$/;
+  function normIssn(v) {
+    const m = ISSN_RE.exec(String(v ?? "").trim());
+    return m ? `${m[1]}-${m[2].toUpperCase()}` : "";
+  }
+
+  /* Thông tin tạp chí tra được (bản 2), lưu kèm bài. Nằm trong dữ liệu bài nên ở chế độ dùng chung
+   * cũng được mã hóa như các ô khác. Giữ đúng các quy tắc như clean_journal trong app.py. */
+  function cleanJournal(j) {
+    if (!j || typeof j !== "object" || Array.isArray(j)) return null;
+    const str = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+    let homepage = str(j.homepage, 1000);
+    if (homepage && !/^https?:\/\/[^\s/]+\.[^\s]*$/i.test(homepage)) homepage = "";
+    const int = (v, max) => (Number.isInteger(v) && v >= 0 && v < max ? v : null);
+    const issn = (Array.isArray(j.issn) ? j.issn : []).map(normIssn).filter(Boolean);
+    const out = {
+      source: ["openalex", "crossref"].includes(j.source) ? j.source : "",
+      source_id: /^S\d{1,15}$/.test(String(j.source_id ?? "")) ? String(j.source_id) : "",
+      issn_l: normIssn(j.issn_l),
+      issn: [...new Set(issn)].slice(0, 4),
+      publisher: str(j.publisher, 200),
+      homepage,
+      type: str(j.type, 30),
+      country: /^[A-Z]{2}$/.test(String(j.country ?? "")) ? String(j.country) : "",
+      is_oa: j.is_oa === true,
+      in_doaj: j.in_doaj === true,
+      core: j.core === true,
+      hijacked: j.hijacked === true,
+      apc_usd: int(j.apc_usd, 1e6),
+      h_index: int(j.h_index, 1e5),
+      topics: (Array.isArray(j.topics) ? j.topics : []).map((t) => str(t, 120)).filter(Boolean).slice(0, 5),
+      checked_at: DATE_RE.test(String(j.checked_at ?? "")) ? String(j.checked_at) : "",
+    };
+    if (!out.source && !out.issn_l && !out.issn.length && !out.publisher && !out.homepage) return null;
+    return out;
+  }
+
   /* Giữ đúng các quy tắc như app.py để hai nơi lưu cho cùng kết quả. */
   function cleanArticle(data) {
     if (!data || typeof data !== "object") throw new ValidationError("Dữ liệu không hợp lệ.");
@@ -90,6 +127,7 @@
       submission_fee: toInt(data.submission_fee, "Phí nộp"),
       bonus_amount: toInt(data.bonus_amount, "Tiền thưởng"),
       participants,
+      journal: cleanJournal(data.journal),
     };
   }
 
@@ -650,6 +688,6 @@
 
   global.PaperStore = {
     STATUSES, SUBMITTED, ACCEPTED, MONTH_RE, ValidationError,
-    cleanArticle, totals, toInt, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey, MIN_GROUP_PASS,
+    cleanArticle, cleanJournal, normIssn, totals, toInt, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey, MIN_GROUP_PASS,
   };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -8,6 +8,9 @@ const { webcrypto } = require("crypto");
 const { JSDOM } = require("jsdom");
 const { IDBFactory } = require("fake-indexeddb");
 const assert = require("assert");
+const { makeJournalFetch } = require("./fixtures/journal_fake_fetch");
+const journalCalls = [];
+const journalFetch = makeJournalFetch(journalCalls);
 
 const DOCS = path.join(__dirname, "..", "docs");
 const MOCK = process.argv[2] || "http://127.0.0.1:54321";
@@ -39,12 +42,13 @@ async function openPage(key = "test-anon-key", hash = "") {
   w.TextDecoder = TextDecoder;
   w.fetch = (u, o) => {
     const url = new URL(u, w.location.href).href;
+    const fake = journalFetch(new URL(url));
+    if (fake) return fake;
     if (!url.startsWith(MOCK)) return Promise.reject(new Error("offline: " + url));
     return fetch(url, o);
   };
   w.PAPER_CONFIG = { supabaseUrl: MOCK + "/", supabaseAnonKey: key };
-  w.eval(fs.readFileSync(path.join(DOCS, "store.js"), "utf8"));
-  w.eval(fs.readFileSync(path.join(DOCS, "app.js"), "utf8"));
+  for (const f of ["store.js", "journals.js", "app.js"]) w.eval(fs.readFileSync(path.join(DOCS, f), "utf8"));
   await waitFor(() => !w.document.querySelectorAll(".auth, #mainView").length || [...w.document.querySelectorAll(".auth, #mainView")].some((e) => !e.hidden), "trang tải xong");
   await sleep(200);
   return w;
@@ -117,15 +121,23 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   f.elements.submit_date.dispatchEvent(new w.Event("change"));
   f.elements.submission_fee.value = "2.000.000";
   w.document.querySelector('#peopleRows [name="p_name"]').value = "Nguyễn Văn A";
+  // Bản 2: tra tạp chí rồi gắn vào bài; thông tin tạp chí cũng phải nằm trong phần đã mã hóa.
+  f.elements.journal_name.value = "energy reports";
+  $(w, "#btnLookup").click();
+  await waitFor(() => w.document.querySelectorAll("#journalResults li button").length === 2, "kết quả tra tạp chí");
+  w.document.querySelector("#journalResults li button").click();
+  $(w, "#jlUse").click();
+  assert.strictEqual(f.elements.journal_name.value, "Energy Reports");
+  assert(journalCalls.length && journalCalls.every((u) => u.startsWith("https://api.openalex.org/sources?search=energy")), journalCalls.join(" "));
   await submit(w, "#articleForm", () => rows(w) === 1, "lưu bài");
-  assert.match(w.document.querySelector("#rows tr").textContent, /Bài chung bí mật.*Tạp chí Kín.*Nguyễn Văn A/s);
+  assert.match(w.document.querySelector("#rows tr").textContent, /Bài chung bí mật.*Energy Reports.*Nguyễn Văn A/s);
   $(w, "#btnGoal").click();
   $(w, "#goalForm").elements.target_count.value = "3";
   $(w, "#goalForm").elements.note.value = "ghi chú kín";
   await submit(w, "#goalForm", () => $(w, "#goalTarget").textContent.trim() === "/ 3", "lưu mục tiêu");
   const d = await dump();
   const raw = JSON.stringify(d);
-  for (const secret of ["Bài chung", "Tạp chí Kín", "Nguyễn", "2000000", "ghi chú kín", "da_nop"]) {
+  for (const secret of ["Bài chung", "Energy Reports", "Elsevier", "2352-4847", "openalex", "3700", "Nguyễn", "2000000", "ghi chú kín", "da_nop"]) {
     assert(!raw.includes(secret), "Supabase không được thấy: " + secret);
   }
   assert(d.articles[0].payload.startsWith("v1.") && d.goals[0].payload.startsWith("v1."));

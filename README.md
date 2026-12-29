@@ -1,4 +1,4 @@
-# Quản lý đăng bài báo (bản MVP 1)
+# Quản lý đăng bài báo (bản 2)
 
 App gọn nhẹ để theo dõi việc viết và nộp bài báo: mục tiêu theo tháng, ngày làm, ngày nộp, sản phẩm, thông tin, người tham gia, phí nộp và tiền thưởng mục tiêu. Dữ liệu do bạn tự nhập.
 
@@ -24,6 +24,17 @@ Các nơi lưu tách riêng nhau. Muốn chuyển dữ liệu qua lại: bấm *
 - Tự theo chế độ sáng/tối của máy.
 
 Mẹo: khi nhập ngày nộp, app tự chuyển trạng thái sang “Đã nộp” và tính bài vào tháng của ngày nộp. Bạn vẫn đổi lại được ô “Tính vào mục tiêu tháng”.
+
+## Tính năng bản 2: tra tạp chí, quy định, template
+
+- Bấm **Tra tạp chí** (góc trên), hoặc nút **Tra** cạnh ô Tạp chí khi đang nhập bài. Gõ tên tạp chí (tiếng Anh) hoặc ISSN (VD `2352-4847`).
+- App tra trong dữ liệu mở [OpenAlex](https://openalex.org) (nếu OpenAlex lỗi hoặc không thấy thì thử [Crossref](https://www.crossref.org)) và cho thấy: nhà xuất bản, ISSN, truy cập mở / DOAJ, phí đăng **APC** (USD) nếu có, h-index, chủ đề chính.
+- **Cảnh báo tạp chí giả mạo**: tạp chí bị OpenAlex đánh dấu nghi giả mạo (hijacked) hiện chữ đỏ, cả trong danh sách bài.
+- **Quy định & template**: link thẳng tới trang hướng dẫn tác giả khi suy ra được từ trang chủ tạp chí (Elsevier, Springer, MDPI, Taylor & Francis, Wiley), IEEE Author Center và template IEEE / MDPI, template trên Overleaf, xếp hạng Scimago (Q1–Q4), DOAJ. Link ghi “tìm kiếm” là link tìm, không phải trang chính thức.
+- Bấm **Dùng cho bài này**: app điền sẵn tên tạp chí, link trang chủ và lưu thông tin tạp chí kèm bài (thẻ thông tin hiện trong form bài). Có thể tick **Ghi APC vào phí nộp** và nhập tỉ giá để quy APC ra đồng.
+- Xuất Excel có thêm cột ISSN và Nhà xuất bản.
+
+Về dữ liệu: chỉ chữ bạn gõ ở ô tra cứu được gửi tới OpenAlex / Crossref, và chỉ khi bạn bấm Tra. Không gửi tên bài, người tham gia hay dữ liệu bài nào. Ở chế độ dùng chung, thông tin tạp chí gắn vào bài được mã hóa như các ô khác. Phí và quy định có thể đã đổi: luôn đọc trang chính thức của tạp chí trước khi nộp. OpenAlex cho tra miễn phí không cần khóa, giới hạn khoảng 100 lần tra theo tên mỗi ngày cho mỗi mạng (tra theo ISSN không tính).
 
 ## Dùng chung cho nhiều người (Supabase)
 
