@@ -231,6 +231,205 @@
     }
   }
 
+
+  /* ---------------- Dùng chung qua Supabase ---------------- */
+  const SESSION_KEY = "paper-tracker-session";
+
+  function authMessage(out, status) {
+    const raw = (out && (out.error_description || out.msg || out.message || out.error)) || "";
+    const map = [
+      [/invalid login credentials/i, "Sai email hoặc mật khẩu."],
+      [/email not confirmed/i, "Email chưa xác nhận. Mở hộp thư và bấm link xác nhận trước."],
+      [/already registered|already been registered|user_already_exists/i, "Email này đã có tài khoản, hãy đăng nhập."],
+      [/password should be at least|weak_password|password is too weak/i, "Mật khẩu quá ngắn hoặc quá yếu (ít nhất 8 ký tự)."],
+      [/rate limit|too many|over_email_send_rate_limit/i, "Gửi quá nhiều yêu cầu, đợi một lúc rồi thử lại."],
+      [/unable to validate email|invalid email|email_address_invalid/i, "Email không hợp lệ."],
+      [/signups not allowed|signup is disabled/i, "Nhóm đang tắt tự tạo tài khoản. Nhờ quản trị tạo giúp."],
+      [/row-level security|permission denied/i, "Bạn không có quyền làm việc này."],
+      [/Không thể tự/i, raw],
+      [/violates check constraint/i, "Dữ liệu không hợp lệ."],
+      [/JWT expired|invalid JWT|jwt/i, "Phiên đăng nhập đã hết hạn, hãy đăng nhập lại."],
+    ];
+    for (const [re, msg] of map) if (re.test(raw)) return msg;
+    return raw ? `Lỗi máy chủ: ${raw}` : `Lỗi ${status}`;
+  }
+
+  class CloudStore {
+    constructor(cfg) {
+      this.kind = "cloud";
+      this.url = String(cfg.supabaseUrl).replace(/\/+$/, "");
+      this.key = String(cfg.supabaseAnonKey);
+      this.session = null;
+      this.me = null; // dòng trong bảng members của người đang đăng nhập
+      try { this.session = JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch (e) { this.session = null; }
+    }
+    redirectUrl() {
+      return location.origin + location.pathname;
+    }
+    _setSession(out) {
+      if (!out || !out.access_token) return;
+      const expiresIn = Number(out.expires_in) || 3600;
+      this.session = {
+        access_token: out.access_token,
+        refresh_token: out.refresh_token,
+        expires_at: Number(out.expires_at) || Math.floor(Date.now() / 1000) + expiresIn,
+        email: (out.user && out.user.email) || (this.session && this.session.email) || "",
+      };
+      localStorage.setItem(SESSION_KEY, JSON.stringify(this.session));
+    }
+    _clearSession() {
+      this.session = null;
+      this.me = null;
+      localStorage.removeItem(SESSION_KEY);
+    }
+    /* Link trong email (xác nhận, đặt lại mật khẩu) trả về #access_token=... */
+    async consumeRedirect() {
+      const h = location.hash.replace(/^#/, "");
+      if (!h.includes("access_token=") && !h.includes("error")) return null;
+      const p = new URLSearchParams(h);
+      history.replaceState(null, "", location.pathname + location.search);
+      if (p.get("error_description")) return { error: p.get("error_description") };
+      this._setSession({
+        access_token: p.get("access_token"), refresh_token: p.get("refresh_token"),
+        expires_in: p.get("expires_in"), expires_at: p.get("expires_at"),
+      });
+      try {
+        const user = await this._auth("GET", "user", undefined, true);
+        this.session.email = user.email || "";
+        localStorage.setItem(SESSION_KEY, JSON.stringify(this.session));
+      } catch (e) { /* bỏ qua */ }
+      return { type: p.get("type") || "" };
+    }
+    async _auth(method, path, body, withToken) {
+      const headers = { apikey: this.key };
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      if (withToken && this.session) headers.Authorization = "Bearer " + this.session.access_token;
+      const res = await fetch(`${this.url}/auth/v1/${path}`, {
+        method, headers, body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new ValidationError(authMessage(out, res.status));
+      return out;
+    }
+    async signIn(email, password) {
+      const out = await this._auth("POST", "token?grant_type=password", { email: email.trim(), password });
+      this._setSession(out);
+      return this.loadMe();
+    }
+    async signUp(email, password) {
+      const out = await this._auth("POST", "signup?redirect_to=" + encodeURIComponent(this.redirectUrl()),
+        { email: email.trim(), password });
+      if (out.access_token) { this._setSession(out); return { signedIn: true }; }
+      return { signedIn: false };
+    }
+    async sendReset(email) {
+      await this._auth("POST", "recover?redirect_to=" + encodeURIComponent(this.redirectUrl()), { email: email.trim() });
+    }
+    async setPassword(password) {
+      await this._ensureFresh();
+      await this._auth("PUT", "user", { password }, true);
+    }
+    async signOut() {
+      if (this.session) await this._auth("POST", "logout", {}, true).catch(() => {});
+      this._clearSession();
+    }
+    async _ensureFresh(force) {
+      if (!this.session) throw new ValidationError("Bạn cần đăng nhập.");
+      if (!force && this.session.expires_at - 60 > Date.now() / 1000) return;
+      try {
+        const out = await this._auth("POST", "token?grant_type=refresh_token", { refresh_token: this.session.refresh_token });
+        this._setSession(out);
+      } catch (e) {
+        this._clearSession();
+        throw new ValidationError("Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.");
+      }
+    }
+    async _rest(method, path, body, prefer, retried) {
+      await this._ensureFresh();
+      const headers = { apikey: this.key, Authorization: "Bearer " + this.session.access_token };
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      if (prefer) headers.Prefer = prefer;
+      const res = await fetch(`${this.url}/rest/v1/${path}`, {
+        method, headers, body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      if (res.status === 401 && !retried) {
+        await this._ensureFresh(true);
+        return this._rest(method, path, body, prefer, true);
+      }
+      const text = await res.text();
+      const out = text ? JSON.parse(text) : null;
+      if (!res.ok) throw new ValidationError(authMessage(out, res.status));
+      return out;
+    }
+    async loadMe() {
+      if (!this.session) return null;
+      const email = (this.session.email || "").toLowerCase();
+      const rows = await this._rest("GET", "members?select=*&email=eq." + encodeURIComponent(email));
+      this.me = rows && rows[0] ? rows[0] : null;
+      return this.me;
+    }
+    async info() {
+      return { storage: "cloud", email: this.session && this.session.email, role: this.me && this.me.role };
+    }
+    async listArticles() {
+      const rows = await this._rest("GET", "articles?select=*&order=goal_month.desc,id.desc");
+      return sortArticles(rows.map((r) => ({ ...r, participants: Array.isArray(r.participants) ? r.participants : [] })));
+    }
+    async saveArticle(data, id) {
+      const clean = cleanArticle(data);
+      const rows = id
+        ? await this._rest("PATCH", `articles?id=eq.${Number(id)}`, clean, "return=representation")
+        : await this._rest("POST", "articles", clean, "return=representation");
+      if (!rows || !rows.length) throw new ValidationError("Không lưu được (có thể bài đã bị người khác xóa).");
+      return rows[0];
+    }
+    async deleteArticle(id) {
+      await this._rest("DELETE", `articles?id=eq.${Number(id)}`);
+    }
+    async listGoals() {
+      return this._rest("GET", "goals?select=month,target_count,note&order=month");
+    }
+    async setGoal(month, data) {
+      if (!MONTH_RE.test(month)) throw new ValidationError("Tháng không hợp lệ (dạng YYYY-MM).");
+      const row = { month, target_count: toInt(data.target_count, "Số bài mục tiêu"), note: String(data.note ?? "").trim().slice(0, 500) };
+      const out = await this._rest("POST", "goals?on_conflict=month", row, "resolution=merge-duplicates,return=representation");
+      return out[0];
+    }
+    /* Dữ liệu dùng chung: khôi phục = THÊM bài từ tệp vào, không xóa dữ liệu của nhóm. */
+    async replaceAll(backup) {
+      const { articles, goals } = parseBackup(backup);
+      const rows = articles.map(cleanArticle);
+      if (rows.length) await this._rest("POST", "articles", rows, "return=minimal");
+      const goalRows = goals.map((g) => ({ month: g.month, target_count: toInt(g.target_count, "Số bài mục tiêu"), note: String(g.note ?? "").slice(0, 500) }));
+      if (goalRows.length) await this._rest("POST", "goals?on_conflict=month", goalRows, "resolution=merge-duplicates,return=minimal");
+      return { articles: rows.length, goals: goalRows.length };
+    }
+    async listMembers() {
+      return this._rest("GET", "members?select=*&order=role.asc,email.asc");
+    }
+    async addMember(email, name, role) {
+      const e = String(email || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new ValidationError("Email không hợp lệ.");
+      const row = { email: e, name: String(name || "").trim().slice(0, 200), role: role === "admin" ? "admin" : "member" };
+      return this._rest("POST", "members?on_conflict=email", row, "resolution=merge-duplicates,return=representation");
+    }
+    async removeMember(email) {
+      await this._rest("DELETE", "members?email=eq." + encodeURIComponent(String(email).toLowerCase()));
+    }
+  }
+
+  /* Khóa bí mật (service_role / sb_secret_) bỏ qua phân quyền: không bao giờ được để trên web. */
+  function isSecretKey(key) {
+    const k = String(key || "");
+    if (k.startsWith("sb_secret_")) return true;
+    const parts = k.split(".");
+    if (parts.length !== 3) return false;
+    try {
+      const json = atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"));
+      return JSON.parse(json).role === "service_role";
+    } catch (e) { return false; }
+  }
+
   function parseBackup(backup) {
     if (!backup || typeof backup !== "object" || !Array.isArray(backup.articles)) {
       throw new ValidationError("Tệp sao lưu không đúng định dạng.");
@@ -242,7 +441,7 @@
     return { articles: backup.articles, goals };
   }
 
-  /* Nếu trang được app.py phục vụ thì dùng SQLite, ngược lại lưu trong trình duyệt. */
+  /* Thứ tự chọn nơi lưu: app.py (SQLite) → Supabase nếu config.js có khóa → trình duyệt. */
   async function openStore() {
     if (location.protocol === "http:" || location.protocol === "https:") {
       try {
@@ -253,11 +452,13 @@
         }
       } catch (e) { /* không có máy chủ -> bản web */ }
     }
+    const cfg = global.PAPER_CONFIG || {};
+    if (cfg.supabaseUrl && cfg.supabaseAnonKey) return new CloudStore(cfg);
     return new LocalStore();
   }
 
   global.PaperStore = {
     STATUSES, SUBMITTED, ACCEPTED, MONTH_RE, ValidationError,
-    cleanArticle, totals, toInt, todayISO, openStore, LocalStore, ApiStore,
+    cleanArticle, totals, toInt, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey,
   };
 })(typeof window !== "undefined" ? window : globalThis);

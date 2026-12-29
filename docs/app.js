@@ -148,7 +148,7 @@
         el("tr", { tabindex: "0", onclick: () => openArticle(a), onkeydown: (e) => { if (e.key === "Enter") openArticle(a); } },
           el("td", { class: "title-cell" },
             el("div", { class: "t-main", text: a.title }),
-            el("div", { class: "t-sub muted small", text: [a.product_type, a.journal_name, state.view === "all" ? "Tháng " + monthLabel(a.goal_month) : ""].filter(Boolean).join(" · ") })),
+            el("div", { class: "t-sub muted small", text: [a.product_type, a.journal_name, state.view === "all" ? "Tháng " + monthLabel(a.goal_month) : "", a.updated_by ? "sửa bởi " + a.updated_by.split("@")[0] : ""].filter(Boolean).join(" · ") })),
           el("td", {}, el("span", { class: `pill s-${a.status}`, text: STATUS_LABEL[a.status] })),
           el("td", { text: fmtDate(a.start_date) }),
           el("td", { text: fmtDate(a.submit_date) }),
@@ -274,9 +274,12 @@
     try {
       const data = JSON.parse(await file.text());
       const n = Array.isArray(data.articles) ? data.articles.length : 0;
-      if (!confirm(`Khôi phục ${n} bài từ tệp này? Dữ liệu hiện có sẽ bị thay thế. Nên bấm “Sao lưu” trước.`)) return;
+      const msg = state.store.kind === "cloud"
+        ? `Thêm ${n} bài từ tệp này vào dữ liệu chung của nhóm? Dữ liệu đang có vẫn giữ nguyên.`
+        : `Khôi phục ${n} bài từ tệp này? Dữ liệu hiện có sẽ bị thay thế. Nên bấm “Sao lưu” trước.`;
+      if (!confirm(msg)) return;
       const r = await state.store.replaceAll(data);
-      toast(`Đã khôi phục ${r.articles} bài, ${r.goals} mục tiêu.`);
+      toast(`Đã ${state.store.kind === "cloud" ? "thêm" : "khôi phục"} ${r.articles} bài, ${r.goals} mục tiêu.`);
       await reload();
     } catch (err) {
       toast("Không đọc được tệp sao lưu: " + (err.message || err), true);
@@ -345,9 +348,179 @@
     $("#btnCsv").addEventListener("click", exportCsv);
   }
 
+
+  /* ---------------- dùng chung (Supabase): đăng nhập, thành viên ---------------- */
+  let authMode = "signin";
+
+  function showView(name) {
+    $("#authView").hidden = name !== "auth";
+    $("#noAccessView").hidden = name !== "noaccess";
+    $("#mainView").hidden = name !== "main";
+    document.body.classList.toggle("locked", name !== "main");
+    const st = state.store;
+    $("#userChip").hidden = !(st && st.kind === "cloud" && st.session && name !== "auth");
+    if (st && st.session) $("#userEmail").textContent = st.session.email;
+    $("#btnMembers").hidden = !(st && st.me && st.me.role === "admin");
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    const f = $("#authForm");
+    $("#authTitle").textContent = { signin: "Đăng nhập nhóm", signup: "Tạo tài khoản", reset: "Quên mật khẩu" }[mode];
+    $("#authSubmit").textContent = { signin: "Đăng nhập", signup: "Tạo tài khoản", reset: "Gửi link đặt lại mật khẩu" }[mode];
+    $("#pwLabel").hidden = mode === "reset";
+    f.elements.password.autocomplete = mode === "signup" ? "new-password" : "current-password";
+    document.querySelectorAll("[data-auth-mode]").forEach((b) => (b.hidden = b.dataset.authMode === mode || (mode !== "signin" && b.dataset.authMode !== "signin")));
+    $("#authError").textContent = "";
+    $("#authOk").textContent = "";
+  }
+
+  async function submitAuth(e) {
+    e.preventDefault();
+    const st = state.store;
+    const f = $("#authForm");
+    const email = f.elements.email.value.trim();
+    const password = f.elements.password.value;
+    $("#authError").textContent = "";
+    $("#authOk").textContent = "";
+    if (!email) return ($("#authError").textContent = "Nhập email.");
+    if (authMode !== "reset" && password.length < 8) return ($("#authError").textContent = "Mật khẩu cần ít nhất 8 ký tự.");
+    const btn = $("#authSubmit");
+    btn.disabled = true;
+    try {
+      if (authMode === "signin") {
+        await st.signIn(email, password);
+        f.elements.password.value = "";
+        await enterCloud();
+      } else if (authMode === "signup") {
+        const r = await st.signUp(email, password);
+        f.elements.password.value = "";
+        if (r.signedIn) await enterCloud();
+        else { setAuthMode("signin"); $("#authOk").textContent = "Đã tạo tài khoản. Mở email và bấm link xác nhận, rồi đăng nhập."; }
+      } else {
+        await st.sendReset(email);
+        $("#authOk").textContent = "Nếu email có tài khoản, link đặt lại mật khẩu đã được gửi.";
+      }
+    } catch (err) {
+      $("#authError").textContent = err.message || String(err);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function enterCloud() {
+    const st = state.store;
+    if (!st.session) { setAuthMode(authMode); return showView("auth"); }
+    try {
+      await st.loadMe();
+    } catch (err) {
+      if (!st.session) { showView("auth"); $("#authError").textContent = err.message; return; }
+      toast("Không kết nối được máy chủ dữ liệu: " + err.message, true);
+      return showView("noaccess");
+    }
+    if (!st.me) {
+      $("#noAccessEmail").textContent = st.session.email;
+      return showView("noaccess");
+    }
+    showView("main");
+    $("#storageNote").textContent = `Dữ liệu dùng chung của nhóm · ${st.me.role === "admin" ? "quản trị" : "thành viên"}`;
+    await reload();
+  }
+
+  async function logout() {
+    await state.store.signOut();
+    state.articles = [];
+    state.goals = {};
+    setAuthMode("signin");
+    showView("auth");
+  }
+
+  async function openMembers() {
+    $("#memberError").textContent = "";
+    $("#membersDialog").showModal();
+    await renderMembers();
+  }
+
+  async function renderMembers() {
+    const st = state.store;
+    const list = $("#memberList");
+    try {
+      const rows = await st.listMembers();
+      list.replaceChildren(...rows.map((m) => el("li", {},
+        el("span", { class: "m-main", text: m.name ? `${m.name} · ${m.email}` : m.email }),
+        el("span", { class: "pill" + (m.role === "admin" ? " s-da_nop" : ""), text: m.role === "admin" ? "Quản trị" : "Thành viên" }),
+        m.email === (st.session.email || "").toLowerCase()
+          ? el("span", { class: "muted small", text: "(bạn)" })
+          : el("button", { type: "button", class: "btn link danger", text: "Gỡ", onclick: async () => {
+            if (!confirm(`Gỡ ${m.email} khỏi nhóm? Người này sẽ không xem được dữ liệu nữa.`)) return;
+            try { await st.removeMember(m.email); await renderMembers(); } catch (err) { $("#memberError").textContent = err.message; }
+          } }))));
+    } catch (err) {
+      $("#memberError").textContent = err.message;
+    }
+  }
+
+  async function addMember(e) {
+    e.preventDefault();
+    const f = $("#memberForm");
+    $("#memberError").textContent = "";
+    try {
+      await state.store.addMember(f.elements.email.value, f.elements.name.value, f.elements.role.value);
+      f.reset();
+      await renderMembers();
+      toast("Đã thêm thành viên.");
+    } catch (err) {
+      $("#memberError").textContent = err.message;
+    }
+  }
+
+  async function savePassword(e) {
+    e.preventDefault();
+    const pw = $("#pwForm").elements.password.value;
+    if (pw.length < 8) return ($("#pwError").textContent = "Mật khẩu cần ít nhất 8 ký tự.");
+    try {
+      await state.store.setPassword(pw);
+      $("#pwDialog").close();
+      toast("Đã đổi mật khẩu.");
+    } catch (err) {
+      $("#pwError").textContent = err.message;
+    }
+  }
+
+  async function startCloud() {
+    const st = state.store;
+    $("#authForm").addEventListener("submit", submitAuth);
+    document.querySelectorAll("[data-auth-mode]").forEach((b) => b.addEventListener("click", () => setAuthMode(b.dataset.authMode)));
+    $("#btnLogout").addEventListener("click", logout);
+    $("#btnLogout2").addEventListener("click", logout);
+    $("#btnRetryAccess").addEventListener("click", enterCloud);
+    $("#btnMembers").addEventListener("click", openMembers);
+    $("#memberForm").addEventListener("submit", addMember);
+    $("#pwForm").addEventListener("submit", savePassword);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && st.me) reload().catch(() => {});
+    });
+    if (S.isSecretKey(st.key)) {
+      showView("auth");
+      $("#authSubmit").disabled = true;
+      $("#authError").textContent = "config.js đang dùng khóa bí mật (service_role / secret). Thay bằng khóa anon / publishable ngay và đổi khóa bí mật trên Supabase.";
+      return;
+    }
+    const r = await st.consumeRedirect();
+    setAuthMode("signin");
+    if (r && r.error) { showView("auth"); $("#authError").textContent = r.error; return; }
+    await enterCloud();
+    if (r && r.type === "recovery" && st.session) {
+      $("#pwError").textContent = "";
+      $("#pwDialog").showModal();
+    }
+  }
+
   async function start() {
     bind();
     state.store = await S.openStore();
+    if (state.store.kind === "cloud") return startCloud();
+    showView("main");
     const info = await state.store.info();
     $("#storageNote").textContent = state.store.kind === "sqlite"
       ? `Lưu trên máy: ${info.db}`

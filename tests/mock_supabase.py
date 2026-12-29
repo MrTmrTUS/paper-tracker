@@ -1,0 +1,184 @@
+"""Supabase giả (chỉ phần app dùng) để kiểm tra bản dùng chung mà không cần tài khoản thật.
+
+Mô phỏng: /auth/v1 (signup, token password/refresh, user, logout, recover) và /rest/v1
+(members, articles, goals) với phân quyền giống supabase/setup.sql.
+Cổng mở thêm /__confirm?email=... để giả lập bấm link xác nhận email.
+Chạy:  python tests/mock_supabase.py 54321
+"""
+import itertools
+import json
+import re
+import secrets
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+KEY = "test-anon-key"
+users = {}        # email -> {password, confirmed}
+tokens = {}       # access token -> (email, expires)
+refresh = {}      # refresh token -> email
+members = {"namu@test.com": {"email": "namu@test.com", "name": "Quản trị", "role": "admin"}}
+articles = {}
+goals = {}
+ids = itertools.count(1)
+STATUSES = {"dang_viet", "da_nop", "phan_bien", "sua_bai", "chap_nhan", "da_dang", "tu_choi"}
+EXPIRES = int(sys.argv[2]) if len(sys.argv) > 2 else 3600
+
+
+def issue(email):
+    at, rt = secrets.token_hex(8), secrets.token_hex(8)
+    tokens[at] = (email, time.time() + EXPIRES)
+    refresh[rt] = email
+    return {"access_token": at, "refresh_token": rt, "expires_in": EXPIRES, "token_type": "bearer",
+            "user": {"email": email}}
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, obj=None):
+        body = b"" if obj is None else json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"null")
+
+    def who(self):
+        auth = self.headers.get("Authorization", "")
+        t = tokens.get(auth[7:]) if auth.startswith("Bearer ") else None
+        if not t or t[1] < time.time():
+            return None
+        return t[0]
+
+    def handle_any(self, method):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/__confirm":
+            users[q["email"]]["confirmed"] = True
+            return self.send(200, {})
+        if self.headers.get("apikey") != KEY:
+            return self.send(401, {"message": "No API key found in request"})
+        if u.path.startswith("/auth/v1/"):
+            return self.auth(method, u.path[9:], q)
+        if u.path.startswith("/rest/v1/"):
+            return self.rest(method, u.path[9:], q)
+        return self.send(404, {"message": "not found"})
+
+    def auth(self, method, path, q):
+        if path == "signup":
+            b = self.body()
+            if b["email"] in users:
+                return self.send(422, {"code": 422, "error_code": "user_already_exists", "msg": "User already registered"})
+            if len(b["password"]) < 6:
+                return self.send(422, {"msg": "Password should be at least 6 characters."})
+            users[b["email"]] = {"password": b["password"], "confirmed": False}
+            return self.send(200, {"id": "u", "email": b["email"]})
+        if path == "token":
+            b = self.body()
+            if q.get("grant_type") == "password":
+                usr = users.get(b["email"])
+                if not usr or usr["password"] != b["password"]:
+                    return self.send(400, {"error": "invalid_grant", "error_description": "Invalid login credentials"})
+                if not usr["confirmed"]:
+                    return self.send(400, {"error_code": "email_not_confirmed", "msg": "Email not confirmed"})
+                return self.send(200, issue(b["email"]))
+            if q.get("grant_type") == "refresh_token":
+                email = refresh.pop(b["refresh_token"], None)
+                if not email:
+                    return self.send(400, {"error_description": "Invalid Refresh Token"})
+                return self.send(200, issue(email))
+        if path == "recover":
+            return self.send(200, {})
+        me = self.who()
+        if not me:
+            return self.send(401, {"msg": "invalid JWT"})
+        if path == "user" and method == "GET":
+            return self.send(200, {"email": me})
+        if path == "user" and method == "PUT":
+            users[me]["password"] = self.body()["password"]
+            return self.send(200, {"email": me})
+        if path == "logout":
+            return self.send(204)
+        return self.send(404, {"msg": "no"})
+
+    def rest(self, method, table, q):
+        me = self.who()
+        if not me:
+            return self.send(401, {"code": "PGRST301", "message": "JWT expired"})
+        member = me in members
+        admin = member and members[me]["role"] == "admin"
+        store = {"members": members, "articles": articles, "goals": goals}.get(table)
+        if store is None:
+            return self.send(404, {"message": "no table"})
+        filters = {k: unquote(v[3:]) for k, v in q.items() if v.startswith("eq.")}
+        keyname = {"members": "email", "articles": "id", "goals": "month"}[table]
+
+        def match(row):
+            return all(str(row.get(k)) == v for k, v in filters.items())
+
+        visible = member  # RLS: chỉ thành viên thấy dữ liệu
+        writable = admin if table == "members" else member
+        prefer = self.headers.get("Prefer", "")
+        if method == "GET":
+            rows = [r for r in store.values() if match(r)] if visible else []
+            return self.send(200, rows)
+        if method == "DELETE":
+            if writable:
+                for k in [k for k, r in store.items() if match(r)]:
+                    if table == "members" and k == me:
+                        return self.send(400, {"message": "Không thể tự xóa hoặc tự hạ quyền quản trị của chính mình."})
+                    del store[k]
+            return self.send(204)
+        body = self.body()
+        rows_in = body if isinstance(body, list) else [body]
+        if not writable:
+            return self.send(403, {"code": "42501", "message": f'new row violates row-level security policy for table "{table}"'})
+        out = []
+        for row in rows_in:
+            if table == "articles":
+                if not row.get("title") or row.get("status") not in STATUSES or not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", row.get("goal_month", "")):
+                    return self.send(400, {"code": "23514", "message": "new row violates check constraint"})
+            if method == "POST":
+                if table == "articles":
+                    row = dict(row, id=next(ids), created_by=me, updated_by=me, created_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+                else:
+                    row = dict(store.get(row[keyname], {}), **row)
+                    if table == "goals":
+                        row["updated_by"] = me
+                store[row[keyname]] = row
+                out.append(row)
+            elif method == "PATCH":
+                for k, r in store.items():
+                    if match(r):
+                        r.update(row, updated_by=me)
+                        out.append(r)
+        if "return=representation" in prefer:
+            return self.send(201 if method == "POST" else 200, out)
+        return self.send(201 if method == "POST" else 204)
+
+    def do_GET(self):
+        self.handle_any("GET")
+
+    def do_POST(self):
+        self.handle_any("POST")
+
+    def do_PATCH(self):
+        self.handle_any("PATCH")
+
+    def do_PUT(self):
+        self.handle_any("PUT")
+
+    def do_DELETE(self):
+        self.handle_any("DELETE")
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 54321
+    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()

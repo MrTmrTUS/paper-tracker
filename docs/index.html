@@ -16,7 +16,12 @@
         <p class="muted small" id="storageNote">Đang tải…</p>
       </div>
     </div>
-    <div class="top-actions">
+    <div class="top-actions" id="topActions">
+      <span class="user-chip" id="userChip" hidden>
+        <span id="userEmail"></span>
+        <button class="btn link" id="btnMembers" hidden>Thành viên</button>
+        <button class="btn link" id="btnLogout">Đăng xuất</button>
+      </span>
       <button class="btn ghost" id="btnExport" title="Tải bản sao lưu toàn bộ dữ liệu (JSON)">Sao lưu</button>
       <label class="btn ghost" title="Khôi phục từ tệp sao lưu JSON">
         Khôi phục<input type="file" id="fileImport" accept="application/json,.json" hidden>
@@ -26,7 +31,36 @@
     </div>
   </header>
 
-  <main class="wrap">
+  <section class="auth" id="authView" hidden>
+    <form class="card auth-card" id="authForm" novalidate>
+      <h2 id="authTitle">Đăng nhập nhóm</h2>
+      <p class="muted small" id="authIntro">Dữ liệu bài báo của nhóm được dùng chung. Đăng nhập bằng email đã được quản trị thêm vào nhóm.</p>
+      <label>Email<input name="email" type="email" autocomplete="username" required></label>
+      <label id="pwLabel">Mật khẩu<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+      <p class="form-error" id="authError" role="alert"></p>
+      <p class="auth-ok" id="authOk" role="status"></p>
+      <button type="submit" class="btn primary" id="authSubmit">Đăng nhập</button>
+      <div class="auth-links">
+        <button type="button" class="btn link" data-auth-mode="signup">Chưa có tài khoản? Tạo tài khoản</button>
+        <button type="button" class="btn link" data-auth-mode="reset">Quên mật khẩu</button>
+        <button type="button" class="btn link" data-auth-mode="signin" hidden>Quay lại đăng nhập</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="auth" id="noAccessView" hidden>
+    <div class="card auth-card">
+      <h2>Chưa được thêm vào nhóm</h2>
+      <p>Tài khoản <strong id="noAccessEmail"></strong> đã đăng nhập, nhưng chưa có trong danh sách thành viên.</p>
+      <p class="muted">Gửi email này cho quản trị nhóm để được thêm vào, rồi bấm Thử lại.</p>
+      <div class="auth-links">
+        <button class="btn primary" id="btnRetryAccess">Thử lại</button>
+        <button class="btn ghost" id="btnLogout2">Đăng xuất</button>
+      </div>
+    </div>
+  </section>
+
+  <main class="wrap" id="mainView">
     <section class="monthbar">
       <div class="month-nav">
         <button class="icon-btn" id="prevMonth" aria-label="Tháng trước">‹</button>
@@ -183,8 +217,40 @@
     </form>
   </dialog>
 
+  <dialog id="membersDialog">
+    <div class="dlg-head">
+      <h2>Thành viên nhóm</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Đóng">×</button>
+    </div>
+    <div class="grid one">
+      <p class="muted small">Chỉ email có trong danh sách này mới xem và nhập được dữ liệu. Người mới tự bấm “Tạo tài khoản” bằng đúng email đó trên trang đăng nhập.</p>
+      <ul class="member-list" id="memberList"></ul>
+      <form class="member-add" id="memberForm" novalidate>
+        <input name="email" type="email" placeholder="Email" aria-label="Email" required>
+        <input name="name" placeholder="Tên (không bắt buộc)" aria-label="Tên">
+        <select name="role" aria-label="Quyền"><option value="member">Thành viên</option><option value="admin">Quản trị</option></select>
+        <button type="submit" class="btn primary">Thêm</button>
+      </form>
+      <p class="form-error" id="memberError" role="alert"></p>
+    </div>
+  </dialog>
+
+  <dialog id="pwDialog">
+    <form id="pwForm" method="dialog" novalidate>
+      <div class="dlg-head"><h2>Đặt mật khẩu mới</h2></div>
+      <div class="grid one">
+        <label>Mật khẩu mới (ít nhất 8 ký tự)
+          <input name="password" type="password" autocomplete="new-password" minlength="8" required>
+        </label>
+      </div>
+      <p class="form-error" id="pwError" role="alert"></p>
+      <div class="dlg-foot"><span class="spacer"></span><button type="submit" class="btn primary">Lưu mật khẩu</button></div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 
+  <script src="config.js"></script>
   <script src="store.js"></script>
   <script src="app.js"></script>
 </body>

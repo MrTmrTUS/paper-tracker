@@ -163,3 +163,24 @@ dialog form { display: grid; gap: 0; max-height: 90vh; }
   box-shadow: 0 8px 24px rgba(0, 0, 0, .2); max-width: 90vw;
 }
 .toast.error { background: var(--bad); color: #fff; }
+
+/* đăng nhập & thành viên */
+[hidden] { display: none !important; }
+.user-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); margin-right: 4px; }
+.auth { min-height: calc(100vh - 80px); display: grid; place-items: center; padding: 24px; }
+.auth-card { width: min(400px, 100%); display: grid; gap: 12px; padding: 24px; }
+.auth-card label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 500; }
+.auth-card p { margin: 0; }
+.auth-card .form-error, .auth-card .auth-ok { padding: 0; }
+.auth-ok { color: var(--ok); }
+.auth-ok:empty { display: none; }
+.auth-links { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; }
+#membersDialog { width: min(560px, 94vw); }
+.member-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; max-height: 320px; overflow-y: auto; }
+.member-list li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.member-list li:last-child { border-bottom: none; }
+.member-list .m-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.member-add { display: grid; grid-template-columns: 1.4fr 1fr auto auto; gap: 8px; }
+@media (max-width: 560px) { .member-add { grid-template-columns: 1fr; } }
+.member-add select { width: auto; }
+body.locked .top-actions > .btn, body.locked .top-actions > label { display: none; }
