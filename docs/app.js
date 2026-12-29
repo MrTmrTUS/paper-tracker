@@ -33,6 +33,12 @@
     return e;
   }
   const fmtMoney = (n) => (n ? money.format(n) + " đ" : "0 đ");
+  const fmtSigned = (n) => (n < 0 ? "−" + fmtMoney(-n) : fmtMoney(n));
+  /* Ở chế độ dùng chung chỉ quản trị thấy tiền; cá nhân và trên máy thì luôn thấy. */
+  function canSeeFinance() {
+    const st = state.store;
+    return !st || st.kind !== "cloud" || !!(st.me && st.me.role === "admin");
+  }
   const fmtDate = (d) => (d ? d.split("-").reverse().join("/") : "");
   const monthLabel = (m) => `${Number(m.slice(5))}/${m.slice(0, 4)}`;
   function shiftMonth(m, delta) {
@@ -106,9 +112,13 @@
     $("#sWriting").textContent = st.writing;
     $("#sSubmitted").textContent = st.submitted;
     $("#sAccepted").textContent = st.accepted;
+    document.body.classList.toggle("no-finance", !canSeeFinance());
     $("#sFees").textContent = fmtMoney(st.fees);
     $("#sBonus").textContent = fmtMoney(st.bonus_earned);
     $("#sBonusNote").textContent = st.bonus ? `đã đạt / dự kiến ${fmtMoney(st.bonus)}` : "";
+    $("#sNet").textContent = fmtSigned(st.net_earned);
+    $("#sNet").classList.toggle("neg", st.net_earned < 0);
+    $("#sNetNote").textContent = st.total ? `bài đã chấp nhận; tính cả bài: ${fmtSigned(st.net)}` : "";
 
     renderYear();
     renderRows();
@@ -156,8 +166,9 @@
           el("td", { text: fmtDate(a.start_date) }),
           el("td", { text: fmtDate(a.submit_date) }),
           el("td", { class: "people-cell", text: people, title: a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "")).join("\n") }),
-          el("td", { class: "num", text: a.submission_fee ? fmtMoney(a.submission_fee) : "" }),
-          el("td", { class: "num", text: a.bonus_amount ? fmtMoney(a.bonus_amount) : "" }))
+          el("td", { class: "num fin", text: a.submission_fee ? fmtMoney(a.submission_fee) : "" }),
+          el("td", { class: "num fin", text: a.bonus_amount ? fmtMoney(a.bonus_amount) : "" }),
+          el("td", { class: "num fin" + (S.netAmount(a) < 0 ? " neg" : ""), text: canSeeFinance() && (a.bonus_amount || a.submission_fee || a.tax_amount || S.personnelCost(a)) ? fmtSigned(S.netAmount(a)) : "", title: canSeeFinance() ? `Chi nhân sự ${fmtMoney(S.personnelCost(a))}, thuế ${fmtMoney(a.tax_amount || 0)}` : "" }))
       );
     }
     const empty = $("#empty");
@@ -167,12 +178,42 @@
   }
 
   /* ---------------- article dialog ---------------- */
+  function moneyText(value, expr) {
+    return expr || (value ? money.format(value) : "");
+  }
+
   function personRow(p = { name: "", role: "" }) {
     const row = el("div", { class: "person" },
       el("input", { name: "p_name", placeholder: "Họ tên", value: p.name, "aria-label": "Họ tên" }),
       el("input", { name: "p_role", placeholder: "Vai trò", list: "roles", value: p.role, "aria-label": "Vai trò" }),
-      el("button", { type: "button", class: "icon-btn", "aria-label": "Bỏ người này", text: "×", onclick: () => row.remove() }));
+      el("div", { class: "pay-wrap fin" },
+        el("input", { name: "p_pay", placeholder: "Chi trả (đ), VD 5*1000000", value: moneyText(p.pay, p.pay_expr), "aria-label": "Chi trả cho người này", "data-money": true, autocomplete: "off" }),
+        el("span", { class: "calc" })),
+      el("button", { type: "button", class: "icon-btn", "aria-label": "Bỏ người này", text: "×", onclick: () => { row.remove(); updateMoneySummary(); } }));
     return row;
+  }
+
+  /* Xem trước kết quả công thức và tính chi nhân sự, nhận ròng ngay khi gõ. */
+  function previewMoney(inp) {
+    const calc = inp.parentElement.querySelector(".calc");
+    let r = null;
+    try { r = S.evalMoney(inp.value, "Số tiền"); } catch (e) { r = null; }
+    if (calc) {
+      calc.classList.toggle("bad", !r && !!inp.value.trim());
+      calc.textContent = !inp.value.trim() ? "" : !r ? "Công thức chưa đúng" : r.expr ? "= " + fmtMoney(r.value) : "";
+    }
+    return r ? r.value : 0;
+  }
+
+  function updateMoneySummary() {
+    const f = $("#articleForm");
+    let personnel = 0;
+    document.querySelectorAll('#peopleRows [name="p_pay"]').forEach((inp) => { personnel += previewMoney(inp); });
+    const val = (n) => previewMoney(f.elements[n]);
+    const net = val("bonus_amount") - val("submission_fee") - personnel - val("tax_amount");
+    $("#fPersonnel").textContent = fmtMoney(personnel);
+    $("#fNet").textContent = fmtSigned(net);
+    $("#fNet").classList.toggle("neg", net < 0);
   }
 
   function openArticle(a) {
@@ -186,10 +227,11 @@
     for (const name of ["title", "product_type", "journal_name", "journal_url", "status", "goal_month", "start_date", "submit_date", "info"]) {
       f.elements[name].value = data[name] || (name === "status" ? "dang_viet" : "");
     }
-    f.elements.submission_fee.value = data.submission_fee ? money.format(data.submission_fee) : "";
-    f.elements.bonus_amount.value = data.bonus_amount ? money.format(data.bonus_amount) : "";
+    const expr = data.finance_expr || {};
+    for (const k of ["submission_fee", "bonus_amount", "tax_amount"]) f.elements[k].value = moneyText(data[k], expr[k]);
     const rows = $("#peopleRows");
     rows.replaceChildren(...(data.participants.length ? data.participants : [{ name: "", role: "" }]).map(personRow));
+    updateMoneySummary();
     setArticleJournal(data.journal || null, data.journal_name || "");
     $("#articleDialog").showModal();
     f.elements.title.focus();
@@ -202,9 +244,10 @@
       title: v("title"), product_type: v("product_type"), journal_name: v("journal_name"),
       journal_url: v("journal_url"), status: v("status"), goal_month: v("goal_month"),
       start_date: v("start_date"), submit_date: v("submit_date"), info: v("info"),
-      submission_fee: v("submission_fee"), bonus_amount: v("bonus_amount"),
+      ...(canSeeFinance() ? { submission_fee: v("submission_fee"), bonus_amount: v("bonus_amount"), tax_amount: v("tax_amount") } : {}),
       participants: [...document.querySelectorAll("#peopleRows .person")].map((r) => ({
         name: r.querySelector('[name="p_name"]').value, role: r.querySelector('[name="p_role"]').value,
+        ...(canSeeFinance() ? { pay: r.querySelector('[name="p_pay"]').value } : {}),
       })),
       journal: state.journal,
     };
@@ -406,6 +449,7 @@
     f.elements.journal_name.value = r.name;
     if (r.meta.homepage) f.elements.journal_url.value = r.meta.homepage;
     if (fee !== null) f.elements.submission_fee.value = money.format(fee);
+    if (fee !== null) updateMoneySummary();
     setArticleJournal(r.meta, r.name);
     toast("Đã điền thông tin tạp chí vào bài. Bấm Lưu để giữ lại.");
   }
@@ -441,7 +485,8 @@
 
   function exportCsv() {
     const head = ["Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái", "Tháng mục tiêu",
-      "Ngày bắt đầu", "Ngày nộp", "Người tham gia", "Phí nộp (VND)", "Thưởng mục tiêu (VND)", "Thông tin"];
+      "Ngày bắt đầu", "Ngày nộp", "Người tham gia",
+      ...(canSeeFinance() ? ["Phí nộp (VND)", "Thưởng mục tiêu (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)"] : []), "Thông tin"];
     const esc = (v) => {
       let s = String(v ?? "");
       if (/^[=+\-@]/.test(s)) s = "'" + s; // tránh Excel hiểu thành công thức
@@ -453,8 +498,9 @@
       lines.push([a.title, a.product_type, a.journal_name, a.journal_url, (j.issn || []).join(", "), j.publisher || "",
         STATUS_LABEL[a.status], a.goal_month,
         fmtDate(a.start_date), fmtDate(a.submit_date),
-        a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "")).join("; "),
-        a.submission_fee, a.bonus_amount, a.info].map(esc).join(","));
+        a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "") + (canSeeFinance() && p.pay ? `: ${p.pay}` : "")).join("; "),
+        ...(canSeeFinance() ? [a.submission_fee || 0, a.bonus_amount || 0, S.personnelCost(a), a.tax_amount || 0, S.netAmount(a)] : []),
+        a.info].map(esc).join(","));
     }
     const name = state.view === "month" ? `bai-bao-${state.month}.csv` : "bai-bao-tat-ca.csv";
     download(name, "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");
@@ -478,10 +524,18 @@
       r.querySelector("input").focus();
     });
     document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
-    document.querySelectorAll("[data-money]").forEach((inp) => inp.addEventListener("blur", () => {
-      const d = inp.value.replace(/[^\d]/g, "");
-      inp.value = d ? money.format(Number(d)) : "";
-    }));
+    // Ô tiền: xem trước công thức khi gõ; rời ô thì số thường được định dạng lại, công thức giữ nguyên.
+    const af = $("#articleForm");
+    af.addEventListener("input", (e) => { if (e.target.matches("[data-money]")) updateMoneySummary(); });
+    af.addEventListener("focusout", (e) => {
+      const inp = e.target;
+      if (!inp.matches || !inp.matches("[data-money]")) return;
+      try {
+        const r = S.evalMoney(inp.value, "Số tiền");
+        if (!r.expr) inp.value = r.value ? money.format(r.value) : "";
+      } catch (err) { /* giữ nguyên để người dùng sửa */ }
+      updateMoneySummary();
+    });
     // Ngày nộp -> gợi ý tháng mục tiêu và trạng thái "Đã nộp".
     $("#articleForm").elements.submit_date.addEventListener("change", (e) => {
       const f = $("#articleForm");

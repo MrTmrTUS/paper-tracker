@@ -136,6 +136,43 @@ class ServerTest(unittest.TestCase):
         s, lst = self.call("GET", "/api/articles")
         self.assertEqual(len(lst), 1)
 
+    def test_06_finance(self):
+        s, a = self.call("POST", "/api/articles", {
+            "title": "Bài tài chính", "goal_month": "2027-02", "status": "chap_nhan",
+            "submission_fee": 78000000, "bonus_amount": 100000000, "tax_amount": 5000000,
+            "finance_expr": {"submission_fee": "2600*30000", "bad": "x"},
+            "participants": [{"name": "A", "role": "", "pay": 5000000, "pay_expr": "5*1000000"}, {"name": "B", "pay": 2000000}],
+        })
+        self.assertEqual(s, 201, a)
+        self.assertEqual(a["tax_amount"], 5000000)
+        self.assertEqual(a["finance_expr"], {"submission_fee": "2600*30000"})
+        self.assertEqual([(p["name"], p["pay"], p.get("pay_expr")) for p in a["participants"]],
+                         [("A", 5000000, "5*1000000"), ("B", 2000000, None)])
+        s, sm = self.call("GET", "/api/summary?month=2027-02")
+        self.assertEqual((sm["personnel"], sm["tax"], sm["net"]), (7000000, 5000000, 10000000))
+        s, r = self.call("POST", "/api/articles", {"title": "x", "participants": [{"name": "C", "pay": -1}]})
+        self.assertEqual(s, 400)
+
+    def test_07_upgrade_old_db(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / "old.db"
+            c = sqlite3.connect(db)
+            c.executescript("""CREATE TABLE articles (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+              product_type TEXT NOT NULL DEFAULT '', journal_name TEXT NOT NULL DEFAULT '', journal_url TEXT NOT NULL DEFAULT '',
+              status TEXT NOT NULL DEFAULT 'dang_viet', goal_month TEXT NOT NULL, start_date TEXT, submit_date TEXT,
+              info TEXT NOT NULL DEFAULT '', submission_fee INTEGER NOT NULL DEFAULT 0, bonus_amount INTEGER NOT NULL DEFAULT 0,
+              created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+              CREATE TABLE participants (id INTEGER PRIMARY KEY AUTOINCREMENT, article_id INTEGER NOT NULL, name TEXT NOT NULL,
+              role TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0);
+              INSERT INTO articles (title, goal_month, bonus_amount, created_at, updated_at) VALUES ('Cũ', '2026-01', 9, 'x', 'x');
+              INSERT INTO participants (article_id, name) VALUES (1, 'P');""")
+            c.commit(); c.close()
+            st = app.Store(db)
+            arts = st.list_articles()
+            self.assertEqual((arts[0]["title"], arts[0]["tax_amount"], arts[0]["participants"][0]["pay"]), ("Cũ", 0, 0))
+            st.conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

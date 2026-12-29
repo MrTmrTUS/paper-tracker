@@ -120,6 +120,9 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   f.elements.submit_date.value = w.PaperStore.todayISO();
   f.elements.submit_date.dispatchEvent(new w.Event("change"));
   f.elements.submission_fee.value = "2.000.000";
+  f.elements.bonus_amount.value = "10000000*2";
+  f.elements.tax_amount.value = "20000000*10%";
+  w.document.querySelector('#peopleRows [name="p_pay"]').value = "3*1000000";
   w.document.querySelector('#peopleRows [name="p_name"]').value = "Nguyễn Văn A";
   // Bản 2: tra tạp chí rồi gắn vào bài; thông tin tạp chí cũng phải nằm trong phần đã mã hóa.
   f.elements.journal_name.value = "energy reports";
@@ -141,6 +144,12 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
     assert(!raw.includes(secret), "Supabase không được thấy: " + secret);
   }
   assert(d.articles[0].payload.startsWith("v1.") && d.goals[0].payload.startsWith("v1."));
+  assert.strictEqual(d.finance.length, 1, "tài chính lưu riêng");
+  assert(d.finance[0].payload.startsWith("v1.") && d.finance[0].article_id === d.articles[0].id);
+  assert(!w.document.body.classList.contains("no-finance"), "quản trị thấy tài chính");
+  assert.match($(w, "#sFees").textContent, /2\.000\.000/);
+  // nhận ròng = 20tr − 2tr − 3tr − 2tr = 13tr (bài chưa chấp nhận nên dòng ghi chú có số)
+  assert.match($(w, "#sNetNote").textContent, /13\.000\.000/);
 
   // 5. Tab Quản trị: thêm b (không gửi mail), thêm c (có gửi email mời), đổi quyền, gỡ.
   const mrows = () => w.document.querySelectorAll("#memberList tr").length;
@@ -210,10 +219,17 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   await lock(w, GROUP2, null, () => shown(w, "#mainView") && rows(w) === 1);
   assert(!shown(w, "#btnMembers"));
   assert.strictEqual($(w, "#goalTarget").textContent.trim(), "/ 3");
+  // Thành viên thường không thấy tiền.
+  assert(w.document.body.classList.contains("no-finance"), "thành viên không thấy tài chính");
+  const rowText = w.document.querySelector("#rows tr").textContent;
+  assert(!/2\.000\.000|13\.000\.000/.test(rowText), "không có số tiền trên dòng: " + rowText);
   w.document.querySelector("#rows tr").click();
+  assert.strictEqual($(w, "#articleForm").elements.submission_fee.value, "", "ô phí trống với thành viên");
+  assert.strictEqual(w.document.querySelector('#peopleRows [name="p_pay"]').value, "");
   $(w, "#articleForm").elements.status.value = "chap_nhan";
   await submit(w, "#articleForm", () => $(w, "#sAccepted").textContent === "1", "sửa bài");
   assert.match(w.document.querySelector("#rows tr").textContent, /sửa bởi b/);
+  assert.strictEqual((await dump()).finance.length, 1, "thành viên sửa bài không xóa tài chính");
   $(w, "#btnLogout").click();
   await waitFor(() => shown(w, "#authView"), "đăng xuất");
 
@@ -234,6 +250,11 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   await submit(w, "#pwForm", () => !$(w, "#pwDialog").open, "c đặt mật khẩu");
   await lock(w, GROUP2, null, () => shown(w, "#mainView") && rows(w) === 1);
   assert(shown(w, "#btnMembers"), "c đã được nâng lên quản trị");
+  assert.match($(w, "#sFees").textContent, /2\.000\.000/, "quản trị khác vẫn thấy phí sau khi thành viên sửa bài");
+  assert.match($(w, "#sNet").textContent, /13\.000\.000/, "bài đã chấp nhận: nhận ròng đã đạt");
+  w.document.querySelector("#rows tr").click();
+  assert.strictEqual($(w, "#articleForm").elements.bonus_amount.value, "10000000*2", "công thức giữ nguyên");
+  $(w, "#articleDialog").close();
   w.close();
 
   // 11. Link đặt lại mật khẩu trong email -> hộp đặt mật khẩu mới, token bị xóa khỏi địa chỉ.

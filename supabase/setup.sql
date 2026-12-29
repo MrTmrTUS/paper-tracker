@@ -34,6 +34,14 @@ create table if not exists public.paper_articles (
   updated_at timestamptz not null default now()
 );
 
+-- Tài chính từng bài (phí nộp, thưởng, chi nhân sự, thuế): cũng mã hóa, và CHỈ QUẢN TRỊ đọc/ghi được.
+create table if not exists public.paper_finance (
+  article_id bigint primary key references public.paper_articles(id) on delete cascade,
+  payload    text not null check (payload like 'v1.%' and length(payload) <= 50000),
+  updated_by text not null default coalesce(lower(auth.jwt() ->> 'email'), ''),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.paper_goals (
   month      text primary key check (month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
   payload    text not null check (payload like 'v1.%' and length(payload) <= 20000),
@@ -75,6 +83,9 @@ create trigger articles_touch before insert or update on public.paper_articles
 drop trigger if exists goals_touch on public.paper_goals;
 create trigger goals_touch before insert or update on public.paper_goals
   for each row execute function public.touch_row();
+drop trigger if exists finance_touch on public.paper_finance;
+create trigger finance_touch before insert or update on public.paper_finance
+  for each row execute function public.touch_row();
 drop trigger if exists vault_touch on public.paper_vault;
 create trigger vault_touch before insert or update on public.paper_vault
   for each row execute function public.touch_row();
@@ -98,6 +109,7 @@ alter table public.members        enable row level security;
 alter table public.paper_vault    enable row level security;
 alter table public.paper_articles enable row level security;
 alter table public.paper_goals    enable row level security;
+alter table public.paper_finance  enable row level security;
 
 drop policy if exists members_read  on public.members;
 drop policy if exists members_write on public.members;
@@ -120,9 +132,13 @@ drop policy if exists goals_all on public.paper_goals;
 create policy goals_all on public.paper_goals for all to authenticated
   using (public.is_member()) with check (public.is_member());
 
-revoke all on public.members, public.paper_vault, public.paper_articles, public.paper_goals from anon;
+drop policy if exists finance_admin on public.paper_finance;
+create policy finance_admin on public.paper_finance for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+revoke all on public.members, public.paper_vault, public.paper_articles, public.paper_goals, public.paper_finance from anon;
 grant select, insert, update, delete
-  on public.members, public.paper_vault, public.paper_articles, public.paper_goals to authenticated;
+  on public.members, public.paper_vault, public.paper_articles, public.paper_goals, public.paper_finance to authenticated;
 revoke all on function public.is_member(), public.is_admin() from anon, public;
 grant execute on function public.is_member(), public.is_admin() to authenticated;
 

@@ -103,8 +103,9 @@
       <article class="card stat"><h3>Đang viết</h3><p class="stat-num" id="sWriting">0</p></article>
       <article class="card stat"><h3>Đã nộp</h3><p class="stat-num" id="sSubmitted">0</p></article>
       <article class="card stat"><h3>Chấp nhận / Đăng</h3><p class="stat-num" id="sAccepted">0</p></article>
-      <article class="card stat"><h3>Phí nộp</h3><p class="stat-num money" id="sFees">0</p></article>
-      <article class="card stat"><h3>Thưởng mục tiêu</h3><p class="stat-num money" id="sBonus">0</p><p class="muted small" id="sBonusNote"></p></article>
+      <article class="card stat fin"><h3>Phí nộp</h3><p class="stat-num money" id="sFees">0</p></article>
+      <article class="card stat fin"><h3>Thưởng mục tiêu</h3><p class="stat-num money" id="sBonus">0</p><p class="muted small" id="sBonusNote"></p></article>
+      <article class="card stat fin"><h3>Nhận ròng</h3><p class="stat-num money" id="sNet">0</p><p class="muted small" id="sNetNote"></p></article>
     </section>
 
     <section class="card year">
@@ -132,8 +133,9 @@
               <th>Ngày làm</th>
               <th>Ngày nộp</th>
               <th>Người tham gia</th>
-              <th class="num">Phí nộp</th>
-              <th class="num">Thưởng</th>
+              <th class="num fin">Phí nộp</th>
+              <th class="num fin">Thưởng</th>
+              <th class="num fin">Nhận ròng</th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>
@@ -185,12 +187,28 @@
           <span class="hint">Để trống: lấy theo ngày nộp (hoặc ngày làm).</span>
         </label>
         <span></span>
-        <label>Phí nộp (VND)
-          <input name="submission_fee" inputmode="numeric" placeholder="0" data-money>
-        </label>
-        <label>Thưởng mục tiêu (VND)
-          <input name="bonus_amount" inputmode="numeric" placeholder="0" data-money>
-        </label>
+        <fieldset class="span2 money-box fin">
+          <legend>Tài chính <span class="muted">(chỉ quản trị xem được ở chế độ dùng chung)</span></legend>
+          <div class="money-grid">
+            <label>Phí nộp / phí đăng (VND)
+              <input name="submission_fee" placeholder="VD: 2600*30000" data-money autocomplete="off">
+              <span class="calc"></span>
+            </label>
+            <label>Thưởng mục tiêu (VND)
+              <input name="bonus_amount" placeholder="VD: 50.000.000" data-money autocomplete="off">
+              <span class="calc"></span>
+            </label>
+            <label>Thuế (VND)
+              <input name="tax_amount" placeholder="VD: 50000000*10%" data-money autocomplete="off">
+              <span class="calc"></span>
+            </label>
+          </div>
+          <p class="hint">Gõ số hoặc công thức như Excel: + − * / ( ) và %, ví dụ <code>2600*30000</code>, <code>(5+3)*1.000.000</code>, <code>50000000*10%</code>. Chi trả cho từng người nhập ở phần Người tham gia.</p>
+          <div class="net-line">
+            <span>Chi nhân sự: <strong id="fPersonnel">0 đ</strong></span>
+            <span>Nhận ròng = thưởng − phí đăng − chi nhân sự − thuế: <strong id="fNet">0 đ</strong></span>
+          </div>
+        </fieldset>
         <fieldset class="span2 people">
           <legend>Người tham gia</legend>
           <div id="peopleRows"></div>

@@ -54,6 +54,113 @@
     return v;
   }
 
+
+  /* ---------------- Ô tiền nhập được công thức như Excel ----------------
+   * Hỗ trợ + - * / ( ) và %, dấu "=" ở đầu, "x" / "×" là nhân, "÷" là chia.
+   * Số kiểu Việt Nam: 1.500.000 (chấm ngăn nghìn), 1,5 (phẩy thập phân); 1,500,000 cũng hiểu.
+   * Không dùng eval: tự phân tích từng ký tự.
+   */
+  function parseNumberToken(tok) {
+    const hasDot = tok.includes("."), hasComma = tok.includes(",");
+    const groups3 = (sep) => tok.split(sep).slice(1).every((g) => g.length === 3);
+    let t = tok;
+    if (hasDot && hasComma) {
+      t = tok.lastIndexOf(",") > tok.lastIndexOf(".") ? tok.replace(/\./g, "").replace(",", ".") : tok.replace(/,/g, "");
+    } else if (hasDot) {
+      t = groups3(".") && tok.split(".").length > 1 && !/^0\./.test(tok) ? tok.replace(/\./g, "") : tok;
+      if ((t.match(/\./g) || []).length > 1) throw new ValidationError("Số không hợp lệ: " + tok);
+    } else if (hasComma) {
+      t = groups3(",") && !/^0,/.test(tok) ? tok.replace(/,/g, "") : tok.replace(",", ".");
+      if ((t.match(/,/g) || []).length) throw new ValidationError("Số không hợp lệ: " + tok);
+    }
+    const n = Number(t);
+    if (!Number.isFinite(n)) throw new ValidationError("Số không hợp lệ: " + tok);
+    return n;
+  }
+
+  function evalExpression(src) {
+    const s = String(src).replace(/\s+/g, "").replace(/^=/, "").replace(/[xX×]/g, "*").replace(/÷/g, "/")
+      .replace(/(đ|₫|vnd)$/i, "");
+    let i = 0;
+    const peek = () => s[i];
+    function number() {
+      const m = /^\d[\d.,]*/.exec(s.slice(i));
+      if (!m) throw new ValidationError("Công thức không hợp lệ.");
+      i += m[0].length;
+      return parseNumberToken(m[0]);
+    }
+    function primary() {
+      if (peek() === "(") {
+        i++;
+        const v = expr();
+        if (peek() !== ")") throw new ValidationError("Thiếu dấu đóng ngoặc.");
+        i++;
+        return v;
+      }
+      if (peek() === "-") { i++; return -primary(); }
+      if (peek() === "+") { i++; return primary(); }
+      return number();
+    }
+    function postfix() {
+      let v = primary();
+      while (peek() === "%") { i++; v /= 100; }
+      return v;
+    }
+    function term() {
+      let v = postfix();
+      while (peek() === "*" || peek() === "/") {
+        const op = s[i++];
+        const r = postfix();
+        if (op === "/" && r === 0) throw new ValidationError("Không chia được cho 0.");
+        v = op === "*" ? v * r : v / r;
+      }
+      return v;
+    }
+    function expr() {
+      let v = term();
+      while (peek() === "+" || peek() === "-") {
+        const op = s[i++];
+        const r = term();
+        v = op === "+" ? v + r : v - r;
+      }
+      return v;
+    }
+    if (!s) return 0;
+    const v = expr();
+    if (i !== s.length) throw new ValidationError("Công thức có ký tự lạ ở “" + s.slice(i, i + 5) + "”.");
+    return v;
+  }
+
+  const isFormula = (v) => typeof v === "string" && /[+*/×÷%()xX=]|\d\s*-\s*\d/.test(v.trim());
+
+  /* Trả về { value: số nguyên đồng, expr: công thức (nếu là công thức) }. */
+  function evalMoney(value, label) {
+    if (value === null || value === undefined || value === "") return { value: 0, expr: "" };
+    if (typeof value === "number") return { value: toInt(value, label), expr: "" };
+    const raw = String(value).trim().slice(0, 300);
+    if (!raw) return { value: 0, expr: "" };
+    let n;
+    try {
+      n = evalExpression(raw);
+    } catch (e) {
+      throw new ValidationError(`${label}: ${e.message}`);
+    }
+    if (!Number.isFinite(n)) throw new ValidationError(`${label}: kết quả không hợp lệ.`);
+    n = Math.round(n);
+    if (n < 0) throw new ValidationError(`${label} không được âm.`);
+    if (n > 1e13) throw new ValidationError(`${label} quá lớn.`);
+    return { value: n, expr: isFormula(raw) ? raw : "" };
+  }
+
+  /* Các ô tài chính (chỉ quản trị xem ở chế độ dùng chung). */
+  const FIN_FIELDS = [
+    ["submission_fee", "Phí nộp"],
+    ["bonus_amount", "Thưởng mục tiêu"],
+    ["tax_amount", "Thuế"],
+  ];
+  const personnelCost = (a) => (a.participants || []).reduce((s, p) => s + (Number(p.pay) || 0), 0);
+  const netAmount = (a) => (Number(a.bonus_amount) || 0) - (Number(a.submission_fee) || 0) - personnelCost(a) - (Number(a.tax_amount) || 0);
+
   const ISSN_RE = /^(\d{4})-?(\d{3}[\dXx])$/;
   function normIssn(v) {
     const m = ISSN_RE.exec(String(v ?? "").trim());
@@ -109,9 +216,25 @@
     if (!MONTH_RE.test(goal_month)) throw new ValidationError("Tháng mục tiêu không hợp lệ.");
     let journal_url = text("journal_url", 1000);
     if (journal_url && !/^https?:\/\//i.test(journal_url)) journal_url = "https://" + journal_url;
+    const finance_expr = {};
+    const prevExpr = data.finance_expr && typeof data.finance_expr === "object" ? data.finance_expr : {};
+    const money = (k, label) => {
+      // Ô có thể là số đã tính + công thức gốc (finance_expr) hoặc chuỗi công thức người dùng gõ.
+      const r = evalMoney(data[k], label);
+      const expr = r.expr || (typeof data[k] === "number" && typeof prevExpr[k] === "string" ? prevExpr[k].slice(0, 300) : "");
+      if (expr) finance_expr[k] = expr;
+      return r.value;
+    };
     const participants = (Array.isArray(data.participants) ? data.participants : [])
       .filter((p) => p && typeof p === "object")
-      .map((p) => ({ name: String(p.name ?? "").trim().slice(0, 200), role: String(p.role ?? "").trim().slice(0, 100) }))
+      .map((p) => {
+        const name = String(p.name ?? "").trim().slice(0, 200);
+        const r = evalMoney(p.pay, `Chi trả cho ${name || "người tham gia"}`);
+        const pexpr = r.expr || (typeof p.pay === "number" && typeof p.pay_expr === "string" ? p.pay_expr.slice(0, 300) : "");
+        const out = { name, role: String(p.role ?? "").trim().slice(0, 100), pay: r.value };
+        if (pexpr) out.pay_expr = pexpr;
+        return out;
+      })
       .filter((p) => p.name)
       .slice(0, 50);
     return {
@@ -124,8 +247,10 @@
       start_date,
       submit_date,
       info: text("info", 5000),
-      submission_fee: toInt(data.submission_fee, "Phí nộp"),
-      bonus_amount: toInt(data.bonus_amount, "Tiền thưởng"),
+      submission_fee: money("submission_fee", "Phí nộp"),
+      bonus_amount: money("bonus_amount", "Thưởng mục tiêu"),
+      tax_amount: money("tax_amount", "Thuế"),
+      finance_expr,
       participants,
       journal: cleanJournal(data.journal),
     };
@@ -143,7 +268,11 @@
       accepted,
       fees: sum("submission_fee"),
       bonus: sum("bonus_amount"),
-      bonus_earned: arts.filter((a) => ACCEPTED.has(a.status)).reduce((s, a) => s + a.bonus_amount, 0),
+      bonus_earned: arts.filter((a) => ACCEPTED.has(a.status)).reduce((s, a) => s + (Number(a.bonus_amount) || 0), 0),
+      personnel: arts.reduce((s, a) => s + personnelCost(a), 0),
+      tax: sum("tax_amount"),
+      net: arts.reduce((s, a) => s + netAmount(a), 0),
+      net_earned: arts.filter((a) => ACCEPTED.has(a.status)).reduce((s, a) => s + netAmount(a), 0),
       percent: target ? Math.round(Math.min(submitted / target, 1) * 100) : null,
     };
   }
@@ -250,8 +379,8 @@
       return this._req("GET", "articles");
     }
     async saveArticle(data, id) {
-      cleanArticle(data); // báo lỗi ngay, giống bản web
-      return id ? this._req("PUT", `articles/${id}`, data) : this._req("POST", "articles", data);
+      const clean = cleanArticle(data); // công thức tính ở đây, máy chủ nhận số đã tính
+      return id ? this._req("PUT", `articles/${id}`, clean) : this._req("POST", "articles", clean);
     }
     async deleteArticle(id) {
       return this._req("DELETE", `articles/${id}`);
@@ -264,8 +393,7 @@
     }
     async replaceAll(backup) {
       const { articles, goals } = parseBackup(backup);
-      articles.forEach(cleanArticle);
-      return this._req("POST", "import", { articles, goals });
+      return this._req("POST", "import", { articles: articles.map(cleanArticle), goals });
     }
   }
 
@@ -566,33 +694,108 @@
       if (!this.dek) throw new ValidationError("Cần nhập mật khẩu nhóm trước.");
       return this.dek;
     }
-    async _openArticle(r) {
+    get isAdmin() {
+      return !!(this.me && this.me.role === "admin");
+    }
+    /* Tách phần tài chính khỏi bài: phần chung (mọi thành viên) và phần tiền (chỉ quản trị). */
+    _split(clean) {
+      const pub = { ...clean, participants: clean.participants.map((p) => ({ name: p.name, role: p.role })) };
+      for (const [k] of FIN_FIELDS) delete pub[k];
+      delete pub.finance_expr;
+      const fin = {
+        submission_fee: clean.submission_fee, bonus_amount: clean.bonus_amount, tax_amount: clean.tax_amount,
+        finance_expr: clean.finance_expr,
+        pays: clean.participants.filter((p) => p.pay || p.pay_expr).map((p) => ({ name: p.name, pay: p.pay, pay_expr: p.pay_expr || "" })),
+      };
+      return { pub, fin };
+    }
+    _merge(a, fin) {
+      if (!fin) {
+        a.finance_hidden = !this.isAdmin;
+        return a;
+      }
+      for (const [k] of FIN_FIELDS) a[k] = Number(fin[k]) || 0;
+      a.finance_expr = fin.finance_expr && typeof fin.finance_expr === "object" ? fin.finance_expr : {};
+      const pays = Array.isArray(fin.pays) ? fin.pays : [];
+      const used = new Set();
+      a.participants = a.participants.map((p) => {
+        const i = pays.findIndex((x, j) => !used.has(j) && x.name === p.name);
+        if (i < 0) return p;
+        used.add(i);
+        return { ...p, pay: Number(pays[i].pay) || 0, pay_expr: pays[i].pay_expr || "" };
+      });
+      return a;
+    }
+    async _openArticle(r, fin) {
       const data = await unsealJson(this._needKey(), r.payload, "pt1:article");
-      return {
+      const a = {
         ...data,
         participants: Array.isArray(data.participants) ? data.participants : [],
         id: r.id, created_by: r.created_by, updated_by: r.updated_by, created_at: r.created_at, updated_at: r.updated_at,
       };
+      // Bài lưu từ trước khi tách tài chính: số tiền còn nằm trong phần chung.
+      a._legacyFinance = FIN_FIELDS.some(([k]) => Number(data[k])) || a.participants.some((p) => p.pay);
+      if (!fin && a._legacyFinance && this.isAdmin) return a;
+      if (!this.isAdmin) {
+        for (const [k] of FIN_FIELDS) delete a[k];
+        delete a.finance_expr;
+        a.participants = a.participants.map((p) => ({ name: p.name, role: p.role }));
+      }
+      return this._merge(a, fin);
+    }
+    async _finRows(ids) {
+      if (!this.isAdmin || !ids.length) return {};
+      const rows = await this._rest("GET", "paper_finance?select=*");
+      const out = {};
+      for (const r of rows) {
+        try { out[r.article_id] = await unsealJson(this._needKey(), r.payload, "pt1:finance:" + r.article_id); } catch (e) { /* bỏ qua */ }
+      }
+      return out;
+    }
+    async _writeFinance(id, fin) {
+      const payload = await sealJson(this._needKey(), fin, "pt1:finance:" + id);
+      await this._rest("POST", "paper_finance?on_conflict=article_id", { article_id: id, payload }, "resolution=merge-duplicates,return=minimal");
     }
 
     /* ---- dữ liệu (mã hóa trước khi gửi, giải mã sau khi nhận) ---- */
     async listArticles() {
       this._needKey();
       const rows = await this._rest("GET", "paper_articles?select=*&order=id.desc");
+      let fins = {};
+      this.financeError = "";
+      try { fins = await this._finRows(rows.map((r) => r.id)); } catch (e) { this.financeError = e.message; }
       const out = [];
       this.unreadable = 0;
       for (const r of rows) {
-        try { out.push(await this._openArticle(r)); } catch (e) { this.unreadable++; }
+        try {
+          const a = await this._openArticle(r, fins[r.id]);
+          // Quản trị mở bài cũ có tiền trong phần chung: chuyển sang phần chỉ quản trị.
+          if (this.isAdmin && a._legacyFinance && !this.financeError) {
+            try {
+              const { pub, fin } = this._split(cleanArticle(a));
+              if (!fins[r.id]) await this._writeFinance(r.id, fin);
+              await this._rest("PATCH", `paper_articles?id=eq.${r.id}`, { payload: await sealJson(this._needKey(), pub, "pt1:article") }, "return=minimal");
+            } catch (e) { /* để lần sau */ }
+          }
+          delete a._legacyFinance;
+          out.push(a);
+        } catch (e) { this.unreadable++; }
       }
       return sortArticles(out);
     }
     async saveArticle(data, id) {
       const clean = cleanArticle(data);
-      const body = { payload: await sealJson(this._needKey(), clean, "pt1:article") };
+      const { pub, fin } = this._split(clean);
+      const body = { payload: await sealJson(this._needKey(), pub, "pt1:article") };
       const rows = id
         ? await this._rest("PATCH", `paper_articles?id=eq.${Number(id)}`, body, "return=representation")
         : await this._rest("POST", "paper_articles", body, "return=representation");
       if (!rows || !rows.length) throw new ValidationError("Không lưu được (có thể bài đã bị người khác xóa).");
+      // Thành viên thường không gửi phần tiền (máy chủ cũng chặn), nên không xóa được số của quản trị.
+      if (this.isAdmin) {
+        await this._writeFinance(rows[0].id, fin);
+        return this._openArticle(rows[0], fin);
+      }
       return this._openArticle(rows[0]);
     }
     async deleteArticle(id) {
@@ -625,9 +828,15 @@
     async replaceAll(backup) {
       const { articles, goals } = parseBackup(backup);
       const key = this._needKey();
+      const cleaned = articles.map(cleanArticle);
       const rows = [];
-      for (const a of articles) rows.push({ payload: await sealJson(key, cleanArticle(a), "pt1:article") });
-      if (rows.length) await this._rest("POST", "paper_articles", rows, "return=minimal");
+      for (const c of cleaned) rows.push({ payload: await sealJson(key, this._split(c).pub, "pt1:article") });
+      if (rows.length) {
+        const made = await this._rest("POST", "paper_articles", rows, "return=representation");
+        if (this.isAdmin) {
+          for (let i = 0; i < made.length && i < cleaned.length; i++) await this._writeFinance(made[i].id, this._split(cleaned[i]).fin);
+        }
+      }
       const goalRows = [];
       for (const g of goals) goalRows.push(await this._goalRow(g));
       if (goalRows.length) await this._rest("POST", "paper_goals?on_conflict=month", goalRows, "resolution=merge-duplicates,return=minimal");
@@ -712,6 +921,6 @@
 
   global.PaperStore = {
     STATUSES, SUBMITTED, ACCEPTED, MONTH_RE, ValidationError,
-    cleanArticle, cleanJournal, normIssn, totals, toInt, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey, MIN_GROUP_PASS,
+    cleanArticle, cleanJournal, normIssn, totals, toInt, evalMoney, isFormula, personnelCost, netAmount, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey, MIN_GROUP_PASS,
   };
 })(typeof window !== "undefined" ? window : globalThis);

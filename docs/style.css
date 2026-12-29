@@ -83,7 +83,8 @@ body.view-all .month-nav { opacity: .55; }
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-.cards { display: grid; grid-template-columns: 2fr repeat(5, 1fr); gap: 12px; }
+.cards { display: grid; grid-template-columns: 2fr repeat(6, 1fr); gap: 12px; }
+body.no-finance .cards { grid-template-columns: 2fr repeat(3, 1fr); }
 @media (max-width: 1000px) { .cards { grid-template-columns: repeat(3, 1fr); } .cards .goal { grid-column: 1 / -1; } }
 @media (max-width: 560px) { .cards { grid-template-columns: repeat(2, 1fr); } }
 .stat-num { font-size: 22px; font-weight: 600; margin: 6px 0 0; }
@@ -152,7 +153,9 @@ dialog form { display: grid; gap: 0; max-height: 90vh; }
 .hint { font-weight: 400; font-size: 11px; }
 .people { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0; display: grid; gap: 8px; }
 .people legend { font-size: 12px; color: var(--muted); font-weight: 500; padding: 0 4px; }
-.person { display: grid; grid-template-columns: 1.4fr 1fr 32px; gap: 8px; }
+.person { display: grid; grid-template-columns: 1.4fr 1fr 1fr 32px; gap: 8px; align-items: start; }
+body.no-finance .person { grid-template-columns: 1.4fr 1fr 32px; }
+.person .pay-wrap { display: grid; gap: 2px; }
 .people .btn.link { justify-self: start; }
 .form-error { color: var(--bad); margin: 0; padding: 0 20px; min-height: 0; }
 .form-error:not(:empty) { padding-bottom: 8px; }
@@ -223,3 +226,16 @@ body.locked .top-actions > .btn, body.locked .top-actions > label { display: non
 .jcard .jcard-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .jcard .jl-links { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; }
 .tag-warn { color: var(--bad); }
+
+/* tài chính */
+body.no-finance .fin, body.no-finance #jlApcWrap { display: none !important; }
+.money-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0; display: grid; gap: 8px; }
+.money-box legend { font-size: 12px; color: var(--muted); font-weight: 500; padding: 0 4px; }
+.money-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 560px) { .money-grid { grid-template-columns: 1fr; } }
+.money-grid label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 500; }
+.calc { font-size: 12px; color: var(--accent); min-height: 16px; font-variant-numeric: tabular-nums; }
+.calc.bad { color: var(--bad); }
+.net-line { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
+.net-line strong.neg, td.neg, .stat-num.neg { color: var(--bad); }
+code { font-size: 12px; background: var(--bg); padding: 0 4px; border-radius: 4px; }

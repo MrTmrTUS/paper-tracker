@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS articles (
     info          TEXT NOT NULL DEFAULT '',
     submission_fee INTEGER NOT NULL DEFAULT 0,
     bonus_amount  INTEGER NOT NULL DEFAULT 0,
+    tax_amount    INTEGER NOT NULL DEFAULT 0,
+    finance_expr  TEXT NOT NULL DEFAULT '',
     journal_meta  TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL
@@ -69,6 +71,8 @@ CREATE TABLE IF NOT EXISTS participants (
     article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
     name       TEXT NOT NULL,
     role       TEXT NOT NULL DEFAULT '',
+    pay        INTEGER NOT NULL DEFAULT 0,
+    pay_expr   TEXT NOT NULL DEFAULT '',
     position   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_participants_article ON participants(article_id);
@@ -78,7 +82,7 @@ CREATE TABLE IF NOT EXISTS goals (
     note         TEXT NOT NULL DEFAULT ''
 );
 """
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 # Trình duyệt chỉ được gọi tới máy này và 2 nguồn tra cứu tạp chí (bản 2).
 CSP = ("default-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self' https://api.openalex.org https://api.crossref.org")
@@ -101,6 +105,13 @@ class Store:
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(articles)")}
         if "journal_meta" not in cols:  # dữ liệu từ bản 1
             self.conn.execute("ALTER TABLE articles ADD COLUMN journal_meta TEXT NOT NULL DEFAULT ''")
+        if "tax_amount" not in cols:  # thêm thuế, công thức tiền
+            self.conn.execute("ALTER TABLE articles ADD COLUMN tax_amount INTEGER NOT NULL DEFAULT 0")
+            self.conn.execute("ALTER TABLE articles ADD COLUMN finance_expr TEXT NOT NULL DEFAULT ''")
+        pcols = {r["name"] for r in self.conn.execute("PRAGMA table_info(participants)")}
+        if "pay" not in pcols:  # chi trả cho từng người tham gia
+            self.conn.execute("ALTER TABLE participants ADD COLUMN pay INTEGER NOT NULL DEFAULT 0")
+            self.conn.execute("ALTER TABLE participants ADD COLUMN pay_expr TEXT NOT NULL DEFAULT ''")
         self.conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (SCHEMA_VERSION,))
         self.conn.execute(
             "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
@@ -124,6 +135,7 @@ class Store:
         for r in rows:
             r["participants"] = people.get(r["id"], [])
             r["journal"] = _load_journal(r.pop("journal_meta", ""))
+            r["finance_expr"] = _load_expr(r.get("finance_expr", ""))
         return rows
 
     def get_article(self, article_id: int) -> dict | None:
@@ -134,6 +146,7 @@ class Store:
             out = dict(row)
             out["participants"] = self._participants_for([article_id]).get(article_id, [])
         out["journal"] = _load_journal(out.pop("journal_meta", ""))
+        out["finance_expr"] = _load_expr(out.get("finance_expr", ""))
         return out
 
     def _participants_for(self, ids: list[int]) -> dict[int, list[dict]]:
@@ -142,11 +155,14 @@ class Store:
         marks = ",".join("?" * len(ids))
         out: dict[int, list[dict]] = {}
         for p in self.conn.execute(
-            f"SELECT article_id, name, role FROM participants WHERE article_id IN ({marks})"
+            f"SELECT article_id, name, role, pay, pay_expr FROM participants WHERE article_id IN ({marks})"
             " ORDER BY article_id, position, id",
             ids,
         ):
-            out.setdefault(p["article_id"], []).append({"name": p["name"], "role": p["role"]})
+            item = {"name": p["name"], "role": p["role"], "pay": p["pay"]}
+            if p["pay_expr"]:
+                item["pay_expr"] = p["pay_expr"]
+            out.setdefault(p["article_id"], []).append(item)
         return out
 
     def create_article(self, data: dict) -> dict:
@@ -156,10 +172,11 @@ class Store:
             cur = self.conn.execute(
                 """INSERT INTO articles (title, product_type, journal_name, journal_url, status,
                    goal_month, start_date, submit_date, info, submission_fee, bonus_amount,
-                   journal_meta, created_at, updated_at)
+                   tax_amount, finance_expr, journal_meta, created_at, updated_at)
                    VALUES (:title, :product_type, :journal_name, :journal_url, :status, :goal_month,
-                   :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :journal_meta, :now, :now)""",
-                {**clean, "journal_meta": _dump_journal(clean["journal"]), "now": now},
+                   :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :tax_amount, :finance_expr_json,
+                   :journal_meta, :now, :now)""",
+                {**clean, "journal_meta": _dump_journal(clean["journal"]), "finance_expr_json": _dump_expr(clean["finance_expr"]), "now": now},
             )
             new_id = cur.lastrowid
             self._save_participants(new_id, clean["participants"])
@@ -175,8 +192,10 @@ class Store:
                    journal_name=:journal_name, journal_url=:journal_url, status=:status,
                    goal_month=:goal_month, start_date=:start_date, submit_date=:submit_date,
                    info=:info, submission_fee=:submission_fee, bonus_amount=:bonus_amount,
+                   tax_amount=:tax_amount, finance_expr=:finance_expr_json,
                    journal_meta=:journal_meta, updated_at=:now WHERE id=:id""",
-                {**clean, "journal_meta": _dump_journal(clean["journal"]), "now": now, "id": article_id},
+                {**clean, "journal_meta": _dump_journal(clean["journal"]), "finance_expr_json": _dump_expr(clean["finance_expr"]),
+                 "now": now, "id": article_id},
             )
             if cur.rowcount == 0:
                 return None
@@ -193,8 +212,8 @@ class Store:
 
     def _save_participants(self, article_id: int, people: list[dict]) -> None:
         self.conn.executemany(
-            "INSERT INTO participants (article_id, name, role, position) VALUES (?, ?, ?, ?)",
-            [(article_id, p["name"], p["role"], i) for i, p in enumerate(people)],
+            "INSERT INTO participants (article_id, name, role, pay, pay_expr, position) VALUES (?, ?, ?, ?, ?, ?)",
+            [(article_id, p["name"], p["role"], p.get("pay", 0), p.get("pay_expr", ""), i) for i, p in enumerate(people)],
         )
 
     # ---- goals
@@ -246,11 +265,11 @@ class Store:
                     cur = self.conn.execute(
                         """INSERT INTO articles (title, product_type, journal_name, journal_url, status,
                            goal_month, start_date, submit_date, info, submission_fee, bonus_amount,
-                           journal_meta, created_at, updated_at)
+                           tax_amount, finance_expr, journal_meta, created_at, updated_at)
                            VALUES (:title, :product_type, :journal_name, :journal_url, :status, :goal_month,
-                           :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :journal_meta,
-                           :created, :updated)""",
-                        {**c, "journal_meta": _dump_journal(c["journal"]), "created": str(raw.get("created_at") or now)[:25],
+                           :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :tax_amount,
+                           :finance_expr_json, :journal_meta, :created, :updated)""",
+                        {**c, "journal_meta": _dump_journal(c["journal"]), "finance_expr_json": _dump_expr(c["finance_expr"]), "created": str(raw.get("created_at") or now)[:25],
                          "updated": str(raw.get("updated_at") or now)[:25]},
                     )
                     self._save_participants(cur.lastrowid, c["participants"])
@@ -283,6 +302,28 @@ class Store:
         return {"year": year, "months": months, **totals(arts, sum(goals.values()))}
 
 
+def personnel_cost(a: dict) -> int:
+    return sum(p.get("pay", 0) for p in a.get("participants", []))
+
+
+def net_amount(a: dict) -> int:
+    return a["bonus_amount"] - a["submission_fee"] - personnel_cost(a) - a.get("tax_amount", 0)
+
+
+def _load_expr(raw) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    try:
+        val = json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+    return val if isinstance(val, dict) else {}
+
+
+def _dump_expr(expr: dict) -> str:
+    return json.dumps(expr, ensure_ascii=False) if expr else ""
+
+
 def totals(arts: list[dict], target: int) -> dict:
     submitted = sum(1 for a in arts if a["status"] in SUBMITTED)
     accepted = sum(1 for a in arts if a["status"] in ACCEPTED)
@@ -294,6 +335,9 @@ def totals(arts: list[dict], target: int) -> dict:
         "fees": sum(a["submission_fee"] for a in arts),
         "bonus": sum(a["bonus_amount"] for a in arts),
         "bonus_earned": sum(a["bonus_amount"] for a in arts if a["status"] in ACCEPTED),
+        "personnel": sum(personnel_cost(a) for a in arts),
+        "tax": sum(a.get("tax_amount", 0) for a in arts),
+        "net": sum(net_amount(a) for a in arts),
         "percent": round(min(submitted / target, 1) * 100) if target else None,
     }
 
@@ -435,7 +479,15 @@ def clean_article(data: dict) -> dict:
             continue
         name = str(p.get("name", "") or "").strip()[:200]
         if name:
-            people.append({"name": name, "role": str(p.get("role", "") or "").strip()[:100]})
+            item = {"name": name, "role": str(p.get("role", "") or "").strip()[:100],
+                    "pay": to_int(p.get("pay"), f"Chi trả cho {name}")}
+            pay_expr = str(p.get("pay_expr", "") or "").strip()[:300]
+            if pay_expr:
+                item["pay_expr"] = pay_expr
+            people.append(item)
+    expr_in = data.get("finance_expr") if isinstance(data.get("finance_expr"), dict) else {}
+    finance_expr = {k: str(expr_in[k]).strip()[:300] for k in ("submission_fee", "bonus_amount", "tax_amount")
+                    if isinstance(expr_in.get(k), str) and expr_in[k].strip()}
     return {
         "title": title,
         "product_type": text("product_type", 200),
@@ -448,6 +500,8 @@ def clean_article(data: dict) -> dict:
         "info": text("info", 5000),
         "submission_fee": to_int(data.get("submission_fee"), "Phí nộp"),
         "bonus_amount": to_int(data.get("bonus_amount"), "Tiền thưởng"),
+        "tax_amount": to_int(data.get("tax_amount"), "Thuế"),
+        "finance_expr": finance_expr,
         "participants": people[:50],
         "journal": clean_journal(data.get("journal")),
     }
@@ -460,15 +514,17 @@ def articles_csv(arts: list[dict]) -> str:
     w.writerow([
         "ID", "Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái",
         "Tháng mục tiêu", "Ngày bắt đầu", "Ngày nộp", "Người tham gia", "Phí nộp (VND)",
-        "Thưởng mục tiêu (VND)", "Thông tin",
+        "Thưởng mục tiêu (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)", "Thông tin",
     ])
     for a in arts:
-        people = "; ".join(p["name"] + (f" ({p['role']})" if p["role"] else "") for p in a["participants"])
+        people = "; ".join(p["name"] + (f" ({p['role']})" if p["role"] else "")
+                           + (f": {p['pay']}" if p.get("pay") else "") for p in a["participants"])
         w.writerow([
             a["id"], a["title"], a["product_type"], a["journal_name"], a["journal_url"],
             ", ".join((a.get("journal") or {}).get("issn") or []), (a.get("journal") or {}).get("publisher", ""),
             labels.get(a["status"], a["status"]), a["goal_month"], a["start_date"] or "",
-            a["submit_date"] or "", people, a["submission_fee"], a["bonus_amount"], a["info"],
+            a["submit_date"] or "", people, a["submission_fee"], a["bonus_amount"], personnel_cost(a),
+            a.get("tax_amount", 0), net_amount(a), a["info"],
         ])
     return "\ufeff" + buf.getvalue()  # BOM để Excel đọc đúng tiếng Việt
 

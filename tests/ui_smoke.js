@@ -106,6 +106,34 @@ function submit(w, sel) {
   assert.strictEqual($(w, "#sAccepted").textContent, "1");
   assert.match($(w, "#sBonus").textContent, /3\.000\.000/);
 
+  // Tài chính: ô tiền nhập công thức, chi nhân sự, thuế, nhận ròng.
+  doc.querySelector("#rows tr").click();
+  const ff = $(w, "#articleForm");
+  const typeMoney = (inp, v) => { inp.value = v; inp.dispatchEvent(new w.Event("input", { bubbles: true })); };
+  typeMoney(ff.elements.submission_fee, "2*600000");
+  typeMoney(ff.elements.tax_amount, "3000000*10%");
+  typeMoney(doc.querySelector('#peopleRows [name="p_pay"]'), "500.000+200000");
+  assert.match(ff.elements.tax_amount.parentElement.querySelector(".calc").textContent, /= 300\.000/);
+  assert.match(doc.querySelector('#peopleRows .calc').textContent, /= 700\.000/);
+  assert.match($(w, "#fPersonnel").textContent, /700\.000/);
+  assert.match($(w, "#fNet").textContent, /^800\.000/);
+  typeMoney(ff.elements.bonus_amount, "3000000*");
+  assert.match(ff.elements.bonus_amount.parentElement.querySelector(".calc").textContent, /chưa đúng/);
+  submit(w, "#articleForm");
+  await tick(w, 200);
+  assert($(w, "#articleDialog").open, "công thức sai thì không lưu");
+  assert.match($(w, "#formError").textContent, /Thưởng mục tiêu/);
+  typeMoney(ff.elements.bonus_amount, "3.000.000");
+  submit(w, "#articleForm");
+  await tick(w, 200);
+  assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
+  assert.match($(w, "#sNet").textContent, /^800\.000/);
+  assert.match(doc.querySelector("#rows tr").textContent, /800\.000 đ/);
+  doc.querySelector("#rows tr").click();
+  assert.strictEqual(ff.elements.submission_fee.value, "2*600000", "giữ công thức khi mở lại");
+  assert.strictEqual(doc.querySelector('#peopleRows [name="p_pay"]').value, "500.000+200000");
+  $(w, "#articleDialog").close();
+
   // Bài tháng sau không lẫn vào tháng này, nhưng có trong "Tất cả".
   $(w, "#btnAdd").click();
   const next = (() => { const [y, m] = thisMonth.split("-").map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; })();

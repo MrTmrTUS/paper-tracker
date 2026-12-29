@@ -22,6 +22,7 @@ members = {"namu@test.com": {"email": "namu@test.com", "name": "Quản trị", "
 articles = {}
 goals = {}
 vault = {}
+finance = {}
 otp_sent = set()
 ids = itertools.count(1)
 STATUSES = {"dang_viet", "da_nop", "phan_bien", "sua_bai", "chap_nhan", "da_dang", "tu_choi"}
@@ -63,7 +64,8 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/__dump":
-            return self.send(200, {"articles": list(articles.values()), "goals": list(goals.values()), "vault": vault.get(1)})
+            return self.send(200, {"articles": list(articles.values()), "goals": list(goals.values()), "vault": vault.get(1),
+                                   "finance": list(finance.values())})
         if u.path == "/__magic":  # giả lập bấm link trong email mời
             if q["email"] not in otp_sent:
                 return self.send(404, {})
@@ -132,17 +134,17 @@ class H(BaseHTTPRequestHandler):
             if not admin:
                 return self.send(200, [])
             return self.send(200, [{"email": e, "joined": bool(users.get(e, {}).get("confirmed")), "last_sign_in_at": None} for e in members])
-        store = {"members": members, "paper_articles": articles, "paper_goals": goals, "paper_vault": vault}.get(table)
+        store = {"members": members, "paper_articles": articles, "paper_goals": goals, "paper_vault": vault, "paper_finance": finance}.get(table)
         if store is None:
             return self.send(404, {"message": "no table"})
         filters = {k: unquote(v[3:]) for k, v in q.items() if v.startswith("eq.")}
-        keyname = {"members": "email", "paper_articles": "id", "paper_goals": "month", "paper_vault": "id"}[table]
+        keyname = {"members": "email", "paper_articles": "id", "paper_goals": "month", "paper_vault": "id", "paper_finance": "article_id"}[table]
 
         def match(row):
             return all(str(row.get(k)) == v for k, v in filters.items())
 
-        visible = member  # RLS: chỉ thành viên thấy dữ liệu
-        writable = admin if table in ("members", "paper_vault") else member
+        visible = admin if table == "paper_finance" else member  # RLS: tài chính chỉ quản trị
+        writable = admin if table in ("members", "paper_vault", "paper_finance") else member
         prefer = self.headers.get("Prefer", "")
         if method == "GET":
             rows = [r for r in store.values() if match(r)] if visible else []
@@ -153,6 +155,8 @@ class H(BaseHTTPRequestHandler):
                     if table == "members" and k == me:
                         return self.send(400, {"message": "Không thể tự xóa hoặc tự hạ quyền quản trị của chính mình."})
                     del store[k]
+                    if table == "paper_articles":
+                        finance.pop(k, None)
             return self.send(204)
         body = self.body()
         rows_in = body if isinstance(body, list) else [body]
@@ -160,7 +164,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"code": "42501", "message": f'new row violates row-level security policy for table "{table}"'})
         out = []
         for row in rows_in:
-            if table in ("paper_articles", "paper_goals") and not str(row.get("payload", "")).startswith("v1."):
+            if table in ("paper_articles", "paper_goals", "paper_finance") and not str(row.get("payload", "")).startswith("v1."):
                 return self.send(400, {"code": "23514", "message": "new row violates check constraint"})
             if table == "paper_vault" and method == "POST" and 1 in vault:
                 return self.send(409, {"code": "23505", "message": "duplicate key value violates unique constraint"})
@@ -169,7 +173,7 @@ class H(BaseHTTPRequestHandler):
                     row = dict(row, id=next(ids), created_by=me, updated_by=me, created_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
                 else:
                     row = dict(store.get(row[keyname], {}), **row)
-                    if table in ("paper_goals", "paper_vault"):
+                    if table in ("paper_goals", "paper_vault", "paper_finance"):
                         row["updated_by"] = me
                 store[row[keyname]] = row
                 out.append(row)
