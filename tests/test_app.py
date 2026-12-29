@@ -153,6 +153,23 @@ class ServerTest(unittest.TestCase):
         s, r = self.call("POST", "/api/articles", {"title": "x", "participants": [{"name": "C", "pay": -1}]})
         self.assertEqual(s, 400)
 
+    def test_08_progress(self):
+        body = {"title": "Bài tiến độ", "status": "da_nop_sua", "goal_month": "2027-03",
+                "progress": {"idea_date": "2027-01-01", "draft_due": "2027-02-01", "bogus": "x",
+                             "revisions": [{"received": "2027-03-01", "kind": "major", "due": "2027-03-20",
+                                            "submitted": "2027-03-18", "note": "OK"}, {"kind": "minor"}]}}
+        s, a = self.call("POST", "/api/articles", body)
+        self.assertEqual(s, 201, a)
+        self.assertEqual(a["status"], "da_nop_sua")
+        self.assertEqual(a["progress"]["idea_date"], "2027-01-01")
+        self.assertNotIn("bogus", a["progress"])
+        self.assertEqual(len(a["progress"]["revisions"]), 1)
+        self.assertEqual(a["progress"]["revisions"][0]["kind"], "major")
+        bad = dict(body, progress={"revisions": [{"received": "2027-03-10", "submitted": "2027-03-01"}]})
+        s, r = self.call("POST", "/api/articles", bad)
+        self.assertEqual(s, 400)
+        self.assertIn("Vòng sửa 1", r["error"])
+
     def test_07_upgrade_old_db(self):
         import sqlite3
         with tempfile.TemporaryDirectory() as d:

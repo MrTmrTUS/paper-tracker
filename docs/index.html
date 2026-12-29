@@ -100,12 +100,20 @@
         <div class="bar"><div class="bar-fill" id="goalBar"></div></div>
         <p class="muted small" id="goalNote"></p>
       </article>
-      <article class="card stat"><h3>Đang viết</h3><p class="stat-num" id="sWriting">0</p></article>
+      <article class="card stat"><h3>Ý tưởng / đang viết</h3><p class="stat-num" id="sWriting">0</p></article>
       <article class="card stat"><h3>Đã nộp</h3><p class="stat-num" id="sSubmitted">0</p></article>
       <article class="card stat"><h3>Chấp nhận / Đăng</h3><p class="stat-num" id="sAccepted">0</p></article>
       <article class="card stat fin"><h3>Phí nộp</h3><p class="stat-num money" id="sFees">0</p></article>
       <article class="card stat fin"><h3>Thưởng mục tiêu</h3><p class="stat-num money" id="sBonus">0</p><p class="muted small" id="sBonusNote"></p></article>
       <article class="card stat fin"><h3>Nhận ròng</h3><p class="stat-num money" id="sNet">0</p><p class="muted small" id="sNetNote"></p></article>
+    </section>
+
+    <section class="card due" id="dueCard">
+      <div class="card-head">
+        <h2>Việc sắp tới</h2>
+        <span class="muted small" id="dueSummary"></span>
+      </div>
+      <ul class="due-list" id="dueList"></ul>
     </section>
 
     <section class="card year">
@@ -176,12 +184,25 @@
           <input name="journal_url" type="url" placeholder="https://…">
         </label>
         <div class="span2 jcard" id="journalCard" hidden></div>
-        <label>Ngày bắt đầu làm
-          <input name="start_date" type="date">
-        </label>
-        <label>Ngày nộp
-          <input name="submit_date" type="date">
-        </label>
+        <fieldset class="span2 progress-box">
+          <legend>Tiến độ</legend>
+          <div class="progress-grid">
+            <label>Ngày có ý tưởng<input name="idea_date" type="date"></label>
+            <label>Bắt đầu viết<input name="start_date" type="date"></label>
+            <label>Dự kiến xong bản thảo<input name="draft_due" type="date"></label>
+            <label>Xong bản thảo<input name="draft_done" type="date"></label>
+            <label>Dự kiến nộp<input name="submit_plan" type="date"></label>
+            <label>Ngày nộp<input name="submit_date" type="date"></label>
+            <label>Ngày chấp nhận<input name="accepted_date" type="date"></label>
+            <label>Ngày đăng<input name="published_date" type="date"></label>
+          </div>
+          <div class="rev-head">
+            <strong>Các vòng sửa (revise)</strong>
+            <button type="button" class="btn link" id="addRevision">+ Thêm vòng sửa</button>
+          </div>
+          <div id="revRows"></div>
+          <p class="hint" id="statusHint"></p>
+        </fieldset>
         <label>Tính vào mục tiêu tháng
           <input name="goal_month" type="month">
           <span class="hint">Để trống: lấy theo ngày nộp (hoặc ngày làm).</span>

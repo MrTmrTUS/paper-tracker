@@ -5,17 +5,22 @@
 (function (global) {
   "use strict";
 
+  // Thứ tự quy trình. Giữ các mã cũ (dang_viet, da_nop, phan_bien, sua_bai…) để dữ liệu cũ vẫn đọc được.
   const STATUSES = [
+    ["y_tuong", "Ý tưởng"],
     ["dang_viet", "Đang viết"],
-    ["da_nop", "Đã nộp"],
+    ["da_nop", "Đã nộp, chờ xét"],
     ["phan_bien", "Đang phản biện"],
-    ["sua_bai", "Sửa bài"],
+    ["sua_bai", "Cần sửa (revise)"],
+    ["da_nop_sua", "Đã nộp bản sửa, chờ"],
     ["chap_nhan", "Được chấp nhận"],
     ["da_dang", "Đã đăng"],
     ["tu_choi", "Bị từ chối"],
   ];
   const STATUS_KEYS = new Set(STATUSES.map((s) => s[0]));
-  const SUBMITTED = new Set([...STATUS_KEYS].filter((k) => k !== "dang_viet"));
+  const NOT_SUBMITTED = new Set(["y_tuong", "dang_viet"]);
+  const SUBMITTED = new Set([...STATUS_KEYS].filter((k) => !NOT_SUBMITTED.has(k)));
+  const STATUS_ORDER = Object.fromEntries(STATUSES.map(([k], i) => [k, i]));
   const ACCEPTED = new Set(["chap_nhan", "da_dang"]);
   const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -207,6 +212,77 @@
     return out;
   }
 
+  /* ---------------- Tiến độ: các mốc và vòng sửa ---------------- */
+  const PROGRESS_DATES = [
+    ["idea_date", "Ngày có ý tưởng"],
+    ["draft_due", "Dự kiến xong bản thảo"],
+    ["draft_done", "Xong bản thảo"],
+    ["submit_plan", "Dự kiến nộp"],
+    ["accepted_date", "Ngày chấp nhận"],
+    ["published_date", "Ngày đăng"],
+  ];
+  const REVISION_KINDS = [["minor", "Sửa nhỏ (minor)"], ["major", "Sửa lớn (major)"], ["khac", "Khác"]];
+
+  function cleanProgress(p) {
+    const src = p && typeof p === "object" && !Array.isArray(p) ? p : {};
+    const out = {};
+    for (const [k, label] of PROGRESS_DATES) {
+      const v = cleanDate(src[k], label);
+      if (v) out[k] = v;
+    }
+    const revisions = (Array.isArray(src.revisions) ? src.revisions : []).slice(0, 20).map((r, i) => {
+      const n = i + 1;
+      const row = {
+        received: cleanDate(r && r.received, `Vòng sửa ${n}: ngày nhận yêu cầu`),
+        kind: REVISION_KINDS.some(([k]) => k === (r && r.kind)) ? r.kind : "khac",
+        due: cleanDate(r && r.due, `Vòng sửa ${n}: hạn nộp lại`),
+        submitted: cleanDate(r && r.submitted, `Vòng sửa ${n}: ngày nộp lại`),
+        note: String((r && r.note) ?? "").trim().slice(0, 500),
+      };
+      if (row.received && row.submitted && row.submitted < row.received) {
+        throw new ValidationError(`Vòng sửa ${n}: ngày nộp lại đang trước ngày nhận yêu cầu.`);
+      }
+      return row;
+    }).filter((r) => r.received || r.due || r.submitted || r.note);
+    if (revisions.length) out.revisions = revisions;
+    return out;
+  }
+
+  /* Trạng thái gợi ý theo các ngày đã nhập; chỉ đi tới, không lùi, không đổi khi đã từ chối. */
+  function suggestStatus(current, a) {
+    if (current === "tu_choi") return current;
+    const p = a.progress || {};
+    const revs = p.revisions || [];
+    const last = revs[revs.length - 1];
+    let s = "y_tuong";
+    if (a.start_date || p.draft_done) s = "dang_viet";
+    if (a.submit_date) s = "da_nop";
+    if (last && last.received) s = "sua_bai";
+    if (last && last.submitted) s = "da_nop_sua";
+    if (p.accepted_date) s = "chap_nhan";
+    if (p.published_date) s = "da_dang";
+    const cur = STATUS_ORDER[current] ?? 0;
+    // "Đang phản biện" nằm giữa đã nộp và cần sửa: giữ nếu chưa có vòng sửa.
+    return STATUS_ORDER[s] > cur ? s : current;
+  }
+
+  /* Các hạn còn mở của một bài: bản thảo, nộp bài, nộp bản sửa. */
+  function openDeadlines(a) {
+    const p = a.progress || {};
+    const out = [];
+    const closed = a.status === "tu_choi" || a.status === "chap_nhan" || a.status === "da_dang";
+    if (closed) return out;
+    if (p.draft_due && !p.draft_done && NOT_SUBMITTED.has(a.status)) out.push({ kind: "draft", date: p.draft_due, label: "Xong bản thảo" });
+    if (p.submit_plan && !a.submit_date) out.push({ kind: "submit", date: p.submit_plan, label: "Nộp bài" });
+    (p.revisions || []).forEach((r, i) => {
+      if (r.due && !r.submitted) out.push({ kind: "revision", date: r.due, label: `Nộp bản sửa vòng ${i + 1}` });
+    });
+    return out;
+  }
+  function daysBetween(fromISO, toISO) {
+    return Math.round((Date.parse(toISO + "T00:00:00Z") - Date.parse(fromISO + "T00:00:00Z")) / 86400000);
+  }
+
   /* Giữ đúng các quy tắc như app.py để hai nơi lưu cho cùng kết quả. */
   function cleanArticle(data) {
     if (!data || typeof data !== "object") throw new ValidationError("Dữ liệu không hợp lệ.");
@@ -262,6 +338,7 @@
       finance_expr,
       participants,
       journal: cleanJournal(data.journal),
+      progress: cleanProgress(data.progress),
     };
   }
 
@@ -272,7 +349,8 @@
     return {
       target,
       total: arts.length,
-      writing: arts.filter((a) => a.status === "dang_viet").length,
+      writing: arts.filter((a) => NOT_SUBMITTED.has(a.status)).length,
+      revising: arts.filter((a) => a.status === "sua_bai").length,
       submitted,
       accepted,
       fees: sum("submission_fee"),
@@ -929,7 +1007,8 @@
   }
 
   global.PaperStore = {
-    STATUSES, SUBMITTED, ACCEPTED, MONTH_RE, ValidationError,
+    STATUSES, SUBMITTED, NOT_SUBMITTED, ACCEPTED, MONTH_RE, ValidationError,
+    PROGRESS_DATES, REVISION_KINDS, cleanProgress, suggestStatus, openDeadlines, daysBetween,
     cleanArticle, cleanJournal, normIssn, totals, toInt, evalMoney, isFormula, personnelCost, netAmount, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey, MIN_GROUP_PASS,
   };
 })(typeof window !== "undefined" ? window : globalThis);

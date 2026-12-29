@@ -17,7 +17,7 @@ Các nơi lưu tách riêng nhau. Muốn chuyển dữ liệu qua lại: bấm *
 - **Mục tiêu tháng**: đặt số bài cần nộp, thanh tiến độ “đã nộp / mục tiêu”, ghi chú mục tiêu.
 - **Tổng quan năm**: 12 cột nhỏ cho thấy tháng nào đạt, tháng nào còn thiếu; bấm vào để xem tháng đó.
 - **Từng bài**: tên bài / sản phẩm, loại sản phẩm (Scopus Q1…, hội nghị…), tạp chí và link, trạng thái, ngày bắt đầu làm, ngày nộp, tháng tính mục tiêu, người tham gia (họ tên + vai trò), phí nộp, thưởng mục tiêu, thông tin / ghi chú.
-- **Trạng thái**: Đang viết → Đã nộp → Đang phản biện → Sửa bài → Được chấp nhận → Đã đăng (hoặc Bị từ chối). Mọi trạng thái từ “Đã nộp” trở đi được tính là đã nộp cho mục tiêu.
+- **Trạng thái và tiến độ**: xem mục “Quản lý tiến độ”. Mọi trạng thái từ “Đã nộp” trở đi được tính là đã nộp cho mục tiêu.
 - **Số liệu**: số bài đang viết / đã nộp / được chấp nhận, tổng phí nộp, thưởng đã đạt (bài được chấp nhận hoặc đã đăng) so với thưởng dự kiến.
 - Tìm kiếm, lọc theo trạng thái, xem theo tháng hoặc tất cả.
 - **Xuất Excel** (CSV, mở được bằng Excel, giữ đúng tiếng Việt), **Sao lưu / Khôi phục** toàn bộ dữ liệu.
@@ -56,6 +56,14 @@ Làm một lần, khoảng 10 phút:
 Trong tab **Quản trị** bạn còn: đổi quyền (Thành viên / Quản trị), gửi lại email mời, gỡ thành viên, xem ai **Đã tham gia** / **Chưa tham gia**, và đổi mật khẩu nhóm. Không cần mở Supabase. (Cột trạng thái cần bản `setup.sql` mới nhất: nếu bạn đã chạy bản cũ, chạy lại cả tệp một lần, dữ liệu không mất.)
 
 Ai đăng nhập mà chưa có trong danh sách thành viên sẽ thấy thông báo “Chưa được thêm vào nhóm” và không xem được gì. Mọi thành viên đều xem, thêm, sửa, xóa được bài và mục tiêu chung; mỗi bài ghi lại ai sửa gần nhất. Chỉ quản trị thêm hoặc gỡ được thành viên, và đổi được mật khẩu nhóm (trong hộp **Thành viên**).
+
+### Quản lý tiến độ
+
+Mỗi bài có các **mốc**: ngày có ý tưởng, bắt đầu viết, dự kiến xong bản thảo, xong bản thảo, dự kiến nộp, ngày nộp, ngày chấp nhận, ngày đăng; và các **vòng sửa (revise)**: ngày nhận yêu cầu, loại (minor / major), hạn nộp lại, ngày đã nộp lại, ghi chú. Một bài có thể có nhiều vòng sửa.
+
+**Trạng thái**: Ý tưởng → Đang viết → Đã nộp, chờ xét → Đang phản biện → Cần sửa (revise) → Đã nộp bản sửa, chờ → Được chấp nhận → Đã đăng (hoặc Bị từ chối). Khi nhập ngày, app tự gợi ý trạng thái tiếp theo (chỉ tiến lên, không lùi); vẫn đổi tay được.
+
+Khung **Việc sắp tới** ở đầu trang liệt kê các hạn còn mở trong 30 ngày (xong bản thảo, nộp bài, nộp bản sửa), hạn quá hạn hiện đỏ; bấm vào để mở bài. Cột trạng thái trong bảng cũng ghi hạn gần nhất của từng bài.
 
 ### Tài chính: chỉ quản trị xem
 

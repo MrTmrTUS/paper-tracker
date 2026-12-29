@@ -27,18 +27,25 @@ BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 STATIC_DIR = BASE_DIR / "docs"  # cùng thư mục GitHub Pages dùng
 DEFAULT_DB = Path(os.environ.get("PAPER_DB", Path(__file__).resolve().parent / "data" / "papers.db"))
 
-# Trạng thái theo thứ tự quy trình. "Đang viết" là chưa nộp; mọi trạng thái sau tính là đã nộp.
+# Trạng thái theo thứ tự quy trình. "Ý tưởng" và "Đang viết" là chưa nộp; mọi trạng thái sau tính là đã nộp.
 STATUSES = [
+    ("y_tuong", "Ý tưởng"),
     ("dang_viet", "Đang viết"),
-    ("da_nop", "Đã nộp"),
+    ("da_nop", "Đã nộp, chờ xét"),
     ("phan_bien", "Đang phản biện"),
-    ("sua_bai", "Sửa bài"),
+    ("sua_bai", "Cần sửa (revise)"),
+    ("da_nop_sua", "Đã nộp bản sửa, chờ"),
     ("chap_nhan", "Được chấp nhận"),
     ("da_dang", "Đã đăng"),
     ("tu_choi", "Bị từ chối"),
 ]
 STATUS_KEYS = {k for k, _ in STATUSES}
-SUBMITTED = STATUS_KEYS - {"dang_viet"}
+SUBMITTED = STATUS_KEYS - {"y_tuong", "dang_viet"}
+PROGRESS_DATES = [
+    ("idea_date", "Ngày có ý tưởng"), ("draft_due", "Dự kiến xong bản thảo"), ("draft_done", "Xong bản thảo"),
+    ("submit_plan", "Dự kiến nộp"), ("accepted_date", "Ngày chấp nhận"), ("published_date", "Ngày đăng"),
+]
+REVISION_KINDS = {"minor", "major", "khac"}
 ACCEPTED = {"chap_nhan", "da_dang"}
 
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -61,6 +68,7 @@ CREATE TABLE IF NOT EXISTS articles (
     bonus_amount  INTEGER NOT NULL DEFAULT 0,
     tax_amount    INTEGER NOT NULL DEFAULT 0,
     finance_expr  TEXT NOT NULL DEFAULT '',
+    progress      TEXT NOT NULL DEFAULT '',
     journal_meta  TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL
@@ -82,7 +90,7 @@ CREATE TABLE IF NOT EXISTS goals (
     note         TEXT NOT NULL DEFAULT ''
 );
 """
-SCHEMA_VERSION = "3"
+SCHEMA_VERSION = "4"
 # Trình duyệt chỉ được gọi tới máy này và 2 nguồn tra cứu tạp chí (bản 2).
 CSP = ("default-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self' https://api.openalex.org https://api.crossref.org")
@@ -108,6 +116,8 @@ class Store:
         if "tax_amount" not in cols:  # thêm thuế, công thức tiền
             self.conn.execute("ALTER TABLE articles ADD COLUMN tax_amount INTEGER NOT NULL DEFAULT 0")
             self.conn.execute("ALTER TABLE articles ADD COLUMN finance_expr TEXT NOT NULL DEFAULT ''")
+        if "progress" not in cols:  # các mốc tiến độ và vòng sửa
+            self.conn.execute("ALTER TABLE articles ADD COLUMN progress TEXT NOT NULL DEFAULT ''")
         pcols = {r["name"] for r in self.conn.execute("PRAGMA table_info(participants)")}
         if "pay" not in pcols:  # chi trả cho từng người tham gia
             self.conn.execute("ALTER TABLE participants ADD COLUMN pay INTEGER NOT NULL DEFAULT 0")
@@ -136,6 +146,7 @@ class Store:
             r["participants"] = people.get(r["id"], [])
             r["journal"] = _load_journal(r.pop("journal_meta", ""))
             r["finance_expr"] = _load_expr(r.get("finance_expr", ""))
+            r["progress"] = _load_expr(r.get("progress", ""))
         return rows
 
     def get_article(self, article_id: int) -> dict | None:
@@ -147,6 +158,7 @@ class Store:
             out["participants"] = self._participants_for([article_id]).get(article_id, [])
         out["journal"] = _load_journal(out.pop("journal_meta", ""))
         out["finance_expr"] = _load_expr(out.get("finance_expr", ""))
+        out["progress"] = _load_expr(out.get("progress", ""))
         return out
 
     def _participants_for(self, ids: list[int]) -> dict[int, list[dict]]:
@@ -172,11 +184,12 @@ class Store:
             cur = self.conn.execute(
                 """INSERT INTO articles (title, product_type, journal_name, journal_url, status,
                    goal_month, start_date, submit_date, info, submission_fee, bonus_amount,
-                   tax_amount, finance_expr, journal_meta, created_at, updated_at)
+                   tax_amount, finance_expr, progress, journal_meta, created_at, updated_at)
                    VALUES (:title, :product_type, :journal_name, :journal_url, :status, :goal_month,
                    :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :tax_amount, :finance_expr_json,
-                   :journal_meta, :now, :now)""",
-                {**clean, "journal_meta": _dump_journal(clean["journal"]), "finance_expr_json": _dump_expr(clean["finance_expr"]), "now": now},
+                   :progress_json, :journal_meta, :now, :now)""",
+                {**clean, "journal_meta": _dump_journal(clean["journal"]), "finance_expr_json": _dump_expr(clean["finance_expr"]),
+                 "progress_json": _dump_expr(clean["progress"]), "now": now},
             )
             new_id = cur.lastrowid
             self._save_participants(new_id, clean["participants"])
@@ -192,10 +205,10 @@ class Store:
                    journal_name=:journal_name, journal_url=:journal_url, status=:status,
                    goal_month=:goal_month, start_date=:start_date, submit_date=:submit_date,
                    info=:info, submission_fee=:submission_fee, bonus_amount=:bonus_amount,
-                   tax_amount=:tax_amount, finance_expr=:finance_expr_json,
+                   tax_amount=:tax_amount, finance_expr=:finance_expr_json, progress=:progress_json,
                    journal_meta=:journal_meta, updated_at=:now WHERE id=:id""",
                 {**clean, "journal_meta": _dump_journal(clean["journal"]), "finance_expr_json": _dump_expr(clean["finance_expr"]),
-                 "now": now, "id": article_id},
+                 "progress_json": _dump_expr(clean["progress"]), "now": now, "id": article_id},
             )
             if cur.rowcount == 0:
                 return None
@@ -265,11 +278,12 @@ class Store:
                     cur = self.conn.execute(
                         """INSERT INTO articles (title, product_type, journal_name, journal_url, status,
                            goal_month, start_date, submit_date, info, submission_fee, bonus_amount,
-                           tax_amount, finance_expr, journal_meta, created_at, updated_at)
+                           tax_amount, finance_expr, progress, journal_meta, created_at, updated_at)
                            VALUES (:title, :product_type, :journal_name, :journal_url, :status, :goal_month,
                            :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :tax_amount,
-                           :finance_expr_json, :journal_meta, :created, :updated)""",
-                        {**c, "journal_meta": _dump_journal(c["journal"]), "finance_expr_json": _dump_expr(c["finance_expr"]), "created": str(raw.get("created_at") or now)[:25],
+                           :finance_expr_json, :progress_json, :journal_meta, :created, :updated)""",
+                        {**c, "journal_meta": _dump_journal(c["journal"]), "finance_expr_json": _dump_expr(c["finance_expr"]),
+                         "progress_json": _dump_expr(c["progress"]), "created": str(raw.get("created_at") or now)[:25],
                          "updated": str(raw.get("updated_at") or now)[:25]},
                     )
                     self._save_participants(cur.lastrowid, c["participants"])
@@ -461,6 +475,33 @@ def _load_journal(raw: str):
         return None
 
 
+def clean_progress(p) -> dict:
+    src = p if isinstance(p, dict) else {}
+    out = {}
+    for k, label in PROGRESS_DATES:
+        v = clean_date(src.get(k), label)
+        if v:
+            out[k] = v
+    revs = []
+    for i, r in enumerate((src.get("revisions") or [])[:20] if isinstance(src.get("revisions"), list) else []):
+        r = r if isinstance(r, dict) else {}
+        n = i + 1
+        row = {
+            "received": clean_date(r.get("received"), f"Vòng sửa {n}: ngày nhận yêu cầu"),
+            "kind": r.get("kind") if r.get("kind") in REVISION_KINDS else "khac",
+            "due": clean_date(r.get("due"), f"Vòng sửa {n}: hạn nộp lại"),
+            "submitted": clean_date(r.get("submitted"), f"Vòng sửa {n}: ngày nộp lại"),
+            "note": str(r.get("note") or "").strip()[:500],
+        }
+        if row["received"] and row["submitted"] and row["submitted"] < row["received"]:
+            raise ValidationError(f"Vòng sửa {n}: ngày nộp lại đang trước ngày nhận yêu cầu.")
+        if row["received"] or row["due"] or row["submitted"] or row["note"]:
+            revs.append(row)
+    if revs:
+        out["revisions"] = revs
+    return out
+
+
 def clean_article(data: dict) -> dict:
     if not isinstance(data, dict):
         raise ValidationError("Dữ liệu không hợp lệ.")
@@ -515,6 +556,7 @@ def clean_article(data: dict) -> dict:
         "bonus_amount": to_int(data.get("bonus_amount"), "Tiền thưởng"),
         "tax_amount": to_int(data.get("tax_amount"), "Thuế"),
         "finance_expr": finance_expr,
+        "progress": clean_progress(data.get("progress")),
         "participants": people[:50],
         "journal": clean_journal(data.get("journal")),
     }

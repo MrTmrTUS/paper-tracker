@@ -120,8 +120,48 @@
     $("#sNet").classList.toggle("neg", st.net_earned < 0);
     $("#sNetNote").textContent = st.total ? `bài đã chấp nhận; tính cả bài: ${fmtSigned(st.net)}` : "";
 
+    renderDue();
     renderYear();
     renderRows();
+  }
+
+  /* ---------------- việc sắp tới / quá hạn ---------------- */
+  function relDays(n) {
+    if (n === 0) return "Hôm nay";
+    if (n === 1) return "Ngày mai";
+    if (n < 0) return `Quá hạn ${-n} ngày`;
+    return `Còn ${n} ngày`;
+  }
+
+  function nextDeadline(a) {
+    const list = S.openDeadlines(a).sort((x, y) => x.date.localeCompare(y.date));
+    return list[0] || null;
+  }
+
+  function renderDue() {
+    const today = S.todayISO();
+    const items = [];
+    for (const a of state.articles) for (const d of S.openDeadlines(a)) items.push({ ...d, a, days: S.daysBetween(today, d.date) });
+    items.sort((x, y) => x.date.localeCompare(y.date));
+    const shown = items.filter((x) => x.days <= 30);
+    const over = items.filter((x) => x.days < 0).length;
+    const revising = state.articles.filter((a) => a.status === "sua_bai").length;
+    $("#dueSummary").textContent = [over ? `${over} việc quá hạn` : "", revising ? `${revising} bài cần sửa` : "",
+      items.length > shown.length ? `${items.length - shown.length} việc xa hơn 30 ngày` : ""].filter(Boolean).join(" · ");
+    const list = $("#dueList");
+    if (!shown.length) {
+      list.replaceChildren(el("li", { class: "due-empty", text: items.length ? "Không có hạn nào trong 30 ngày tới." : "Chưa có hạn nào. Nhập ngày dự kiến xong bản thảo, dự kiến nộp hoặc hạn nộp bản sửa trong từng bài để app nhắc." }));
+      return;
+    }
+    list.replaceChildren(...shown.slice(0, 12).map((x) => el("li", {
+      class: x.days < 0 ? "over" : x.days <= 7 ? "soon" : "",
+      tabindex: "0",
+      onclick: () => openArticle(x.a),
+      onkeydown: (e) => { if (e.key === "Enter") openArticle(x.a); },
+    },
+    el("span", { class: "d-date", text: fmtDate(x.date) }),
+    el("span", { class: "d-rel", text: relDays(x.days) }),
+    el("span", { class: "d-what" }, el("strong", { text: x.label }), " · ", x.a.title))));
   }
 
   function renderYear() {
@@ -162,7 +202,12 @@
           el("td", { class: "title-cell" },
             el("div", { class: "t-main", text: a.title }),
             el("div", { class: "t-sub muted small", text: [a.product_type, a.journal_name, a.journal && a.journal.hijacked ? "⚠ tạp chí nghi bị giả mạo" : "", state.view === "all" ? "Tháng " + monthLabel(a.goal_month) : "", a.updated_by ? "sửa bởi " + a.updated_by.split("@")[0] : ""].filter(Boolean).join(" · ") })),
-          el("td", {}, el("span", { class: `pill s-${a.status}`, text: STATUS_LABEL[a.status] })),
+          el("td", {}, el("span", { class: `pill s-${a.status}`, text: STATUS_LABEL[a.status] || a.status }), (() => {
+            const d = nextDeadline(a);
+            if (!d) return null;
+            const n = S.daysBetween(S.todayISO(), d.date);
+            return el("span", { class: "next-due" + (n < 0 ? " over" : ""), text: `${d.label}: ${fmtDate(d.date)} (${relDays(n).toLowerCase()})` });
+          })()),
           el("td", { text: fmtDate(a.start_date) }),
           el("td", { text: fmtDate(a.submit_date) }),
           el("td", { class: "people-cell", text: people, title: a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "")).join("\n") }),
@@ -191,6 +236,48 @@
         el("span", { class: "calc" })),
       el("button", { type: "button", class: "icon-btn", "aria-label": "Bỏ người này", text: "×", onclick: () => { row.remove(); updateMoneySummary(); } }));
     return row;
+  }
+
+  /* ---------------- tiến độ: vòng sửa ---------------- */
+  function revRow(r = {}, i = 0) {
+    const kind = el("select", { name: "r_kind", "aria-label": "Loại yêu cầu sửa" }, ...S.REVISION_KINDS.map(([k, l]) => el("option", { value: k, text: l })));
+    kind.value = r.kind || "minor";
+    const date = (name, label, v) => el("label", {}, label, el("input", { name, type: "date", value: v || "" }));
+    const row = el("div", { class: "rev" },
+      el("span", { class: "rev-no", text: `Vòng ${i + 1}` }),
+      date("r_received", "Nhận yêu cầu sửa", r.received),
+      el("label", {}, "Loại", kind),
+      date("r_due", "Hạn nộp lại", r.due),
+      date("r_submitted", "Đã nộp lại", r.submitted),
+      el("button", { type: "button", class: "icon-btn", "aria-label": "Bỏ vòng sửa này", text: "×", onclick: () => { row.remove(); renumberRevs(); autoStatus(); } }),
+      el("input", { name: "r_note", class: "rev-note", placeholder: "Ghi chú: yêu cầu chính của phản biện…", value: r.note || "", "aria-label": "Ghi chú vòng sửa" }));
+    return row;
+  }
+  function renumberRevs() {
+    document.querySelectorAll("#revRows .rev-no").forEach((e, i) => (e.textContent = `Vòng ${i + 1}`));
+  }
+  function readProgress() {
+    const f = $("#articleForm");
+    const out = {};
+    for (const [k] of S.PROGRESS_DATES) out[k] = f.elements[k].value;
+    out.revisions = [...document.querySelectorAll("#revRows .rev")].map((r) => ({
+      received: r.querySelector('[name="r_received"]').value, kind: r.querySelector('[name="r_kind"]').value,
+      due: r.querySelector('[name="r_due"]').value, submitted: r.querySelector('[name="r_submitted"]').value,
+      note: r.querySelector('[name="r_note"]').value,
+    }));
+    return out;
+  }
+  /* Nhập ngày tới đâu, gợi ý trạng thái tới đó (chỉ đi tới). */
+  function autoStatus() {
+    const f = $("#articleForm");
+    let prog;
+    try { prog = S.cleanProgress(readProgress()); } catch (e) { return; }
+    const cur = f.elements.status.value;
+    const next = S.suggestStatus(cur, { start_date: f.elements.start_date.value, submit_date: f.elements.submit_date.value, progress: prog });
+    if (next !== cur) {
+      f.elements.status.value = next;
+      $("#statusHint").textContent = `Đã chuyển trạng thái sang “${STATUS_LABEL[next]}” theo ngày bạn nhập. Bạn vẫn đổi lại được ở ô Trạng thái.`;
+    }
   }
 
   /* Xem trước kết quả công thức và tính chi nhân sự, nhận ròng ngay khi gõ. */
@@ -223,7 +310,7 @@
     $("#dlgTitle").textContent = a ? "Sửa bài" : "Thêm bài";
     $("#btnDelete").hidden = !a;
     $("#formError").textContent = "";
-    const data = a || { status: "dang_viet", goal_month: state.month, participants: [] };
+    const data = a || { status: "y_tuong", goal_month: state.month, participants: [] };
     for (const name of ["title", "product_type", "journal_name", "journal_url", "status", "goal_month", "start_date", "submit_date", "info"]) {
       f.elements[name].value = data[name] || (name === "status" ? "dang_viet" : "");
     }
@@ -233,6 +320,10 @@
     rows.replaceChildren(...(data.participants.length ? data.participants : [{ name: "", role: "" }]).map(personRow));
     updateMoneySummary();
     setArticleJournal(data.journal || null, data.journal_name || "");
+    const prog = data.progress || {};
+    for (const [k] of S.PROGRESS_DATES) f.elements[k].value = prog[k] || "";
+    $("#revRows").replaceChildren(...(prog.revisions || []).map((r, i) => revRow(r, i)));
+    $("#statusHint").textContent = "";
     $("#articleDialog").showModal();
     f.elements.title.focus();
   }
@@ -250,6 +341,7 @@
         ...(canSeeFinance() ? { pay: r.querySelector('[name="p_pay"]').value } : {}),
       })),
       journal: state.journal,
+      progress: readProgress(),
     };
   }
 
@@ -564,7 +656,8 @@
 
   function exportCsv() {
     const head = ["Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái", "Tháng mục tiêu",
-      "Ngày bắt đầu", "Ngày nộp", "Người tham gia",
+      "Ngày bắt đầu", "Ngày nộp", "Dự kiến xong bản thảo", "Xong bản thảo", "Dự kiến nộp", "Ngày chấp nhận", "Ngày đăng",
+      "Số vòng sửa", "Hạn gần nhất", "Người tham gia",
       ...(canSeeFinance() ? ["Phí nộp (VND)", "Thưởng mục tiêu (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)"] : []), "Thông tin", ...J.STAT_FIELDS.map(([, label]) => label)];
     const esc = (v) => {
       let s = String(v ?? "");
@@ -577,6 +670,9 @@
       lines.push([a.title, a.product_type, a.journal_name, a.journal_url, (j.issn || []).join(", "), j.publisher || "",
         STATUS_LABEL[a.status], a.goal_month,
         fmtDate(a.start_date), fmtDate(a.submit_date),
+        ...["draft_due", "draft_done", "submit_plan", "accepted_date", "published_date"].map((k) => fmtDate((a.progress || {})[k])),
+        ((a.progress || {}).revisions || []).length || "",
+        (() => { const d = nextDeadline(a); return d ? `${d.label} ${fmtDate(d.date)}` : ""; })(),
         a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "") + (canSeeFinance() && p.pay ? `: ${p.pay}` : "")).join("; "),
         ...(canSeeFinance() ? [a.submission_fee || 0, a.bonus_amount || 0, S.personnelCost(a), a.tax_amount || 0, S.netAmount(a)] : []),
         a.info, ...J.STAT_FIELDS.map(([k]) => j[k] ?? "")].map(esc).join(","));
@@ -615,11 +711,20 @@
       } catch (err) { /* giữ nguyên để người dùng sửa */ }
       updateMoneySummary();
     });
-    // Ngày nộp -> gợi ý tháng mục tiêu và trạng thái "Đã nộp".
+    // Ngày nộp -> gợi ý tháng mục tiêu; mọi ngày tiến độ -> gợi ý trạng thái.
     $("#articleForm").elements.submit_date.addEventListener("change", (e) => {
       const f = $("#articleForm");
       if (e.target.value && !state.editingId) f.elements.goal_month.value = e.target.value.slice(0, 7);
-      if (e.target.value && f.elements.status.value === "dang_viet") f.elements.status.value = "da_nop";
+    });
+    $("#articleForm").addEventListener("change", (e) => {
+      if (e.target.type === "date" || e.target.name === "r_kind") autoStatus();
+    });
+    $("#addRevision").addEventListener("click", () => {
+      const n = document.querySelectorAll("#revRows .rev").length;
+      const r = revRow({ received: S.todayISO(), kind: "minor" }, n);
+      $("#revRows").append(r);
+      autoStatus();
+      r.querySelector('[name="r_due"]').focus();
     });
 
     $("#prevMonth").addEventListener("click", () => { state.month = shiftMonth(state.month, -1); render(); });

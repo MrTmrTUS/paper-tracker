@@ -246,3 +246,30 @@ code { font-size: 12px; background: var(--bg); padding: 0 4px; border-radius: 4p
 .jl-stat-actions a { color: var(--accent); text-decoration: none; }
 .jl-stat-actions a:hover { text-decoration: underline; }
 .jl-stat-status:not(:empty) { margin-top: 6px; }
+
+/* tiến độ */
+.progress-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0; display: grid; gap: 10px; }
+.progress-box legend { font-size: 12px; color: var(--muted); font-weight: 500; padding: 0 4px; }
+.progress-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 12px; }
+@media (max-width: 700px) { .progress-grid { grid-template-columns: repeat(2, 1fr); } }
+.progress-grid label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 500; }
+.rev-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.rev { display: grid; grid-template-columns: 64px 1fr 1fr 1fr 1fr 32px; gap: 8px; align-items: end; padding: 8px 0; border-top: 1px dashed var(--line); }
+.rev label { display: grid; gap: 4px; font-size: 11px; color: var(--muted); }
+.rev .rev-no { font-size: 12px; font-weight: 600; color: var(--text); padding-bottom: 8px; }
+.rev .rev-note { grid-column: 2 / -2; }
+@media (max-width: 700px) { .rev { grid-template-columns: 1fr 1fr; } .rev .rev-note { grid-column: 1 / -1; } }
+#statusHint:empty { display: none; }
+.due-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.due-list li { display: grid; grid-template-columns: 96px 120px 1fr; gap: 12px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.due-list li:hover { background: var(--bg); }
+.due-list .d-date { font-variant-numeric: tabular-nums; }
+.due-list .d-rel { font-size: 12px; font-weight: 600; color: var(--accent); }
+.due-list .over .d-rel, .next-due.over { color: var(--bad); }
+.due-list .soon .d-rel { color: var(--warn); }
+.due-list .d-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-empty { color: var(--muted); font-size: 13px; padding: 4px 8px; }
+@media (max-width: 560px) { .due-list li { grid-template-columns: 1fr; gap: 2px; } }
+.next-due { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; }
+.pill.s-da_nop_sua { background: var(--accent-soft); color: var(--accent); }
+.pill.s-y_tuong { background: var(--bg); color: var(--muted); border: 1px dashed var(--line); }

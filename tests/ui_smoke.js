@@ -46,7 +46,7 @@ function fill(w, values) {
   const f = $(w, "#articleForm");
   for (const [k, v] of Object.entries(values)) {
     f.elements[k].value = v;
-    f.elements[k].dispatchEvent(new w.Event("change"));
+    f.elements[k].dispatchEvent(new w.Event("change", { bubbles: true }));
   }
 }
 function submit(w, sel) {
@@ -155,11 +155,11 @@ function submit(w, sel) {
   search.value = "";
   search.dispatchEvent(new w.Event("input"));
   const sf = $(w, "#statusFilter");
-  sf.value = "dang_viet";
-  sf.dispatchEvent(new w.Event("change"));
+  sf.value = "y_tuong";
+  sf.dispatchEvent(new w.Event("change", { bubbles: true }));
   assert.strictEqual(doc.querySelectorAll("#rows tr").length, 1);
   sf.value = "";
-  sf.dispatchEvent(new w.Event("change"));
+  sf.dispatchEvent(new w.Event("change", { bubbles: true }));
 
   // Xuất CSV và sao lưu.
   $(w, "#btnCsv").click();
@@ -168,6 +168,77 @@ function submit(w, sel) {
 
   // Xóa bài 2.
   [...doc.querySelectorAll("#rows tr")].find((r) => r.textContent.includes("Bài thử 2")).click();
+  $(w, "#btnDelete").click();
+  await tick(w, 200);
+  assert.strictEqual(doc.querySelectorAll("#rows tr").length, 1);
+
+  // Tiến độ: mốc dự kiến, vòng sửa, tự gợi ý trạng thái, khung việc sắp tới.
+  const plusDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  // (dùng giờ máy; todayISO cũng dùng giờ máy, chênh múi giờ không ảnh hưởng vì so theo ngày cục bộ)
+  const localISO = (n) => { const d = new Date(); d.setDate(d.getDate() + n); const p = (x) => String(x).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+  $(w, "#btnAdd").click();
+  const pf = $(w, "#articleForm");
+  assert.strictEqual(pf.elements.status.value, "y_tuong", "bài mới bắt đầu ở Ý tưởng");
+  const setDate = (name, v) => { pf.elements[name].value = v; pf.elements[name].dispatchEvent(new w.Event("change", { bubbles: true })); };
+  pf.elements.title.value = "Bài tiến độ";
+  setDate("idea_date", localISO(-20));
+  assert.strictEqual(pf.elements.status.value, "y_tuong");
+  setDate("start_date", localISO(-10));
+  assert.strictEqual(pf.elements.status.value, "dang_viet");
+  assert.match($(w, "#statusHint").textContent, /Đang viết/);
+  setDate("draft_due", localISO(3));
+  setDate("submit_plan", localISO(-2));
+  pf.elements.goal_month.value = thisMonth;
+  submit(w, "#articleForm");
+  await tick(w, 200);
+  assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
+  const dueItems = () => [...doc.querySelectorAll("#dueList li")].map((li) => li.textContent);
+  assert.strictEqual(dueItems().length, 2, dueItems().join(" | "));
+  assert.match(dueItems()[0], /Quá hạn 2 ngày.*Nộp bài.*Bài tiến độ/);
+  assert.match(dueItems()[1], /Còn 3 ngày.*Xong bản thảo/);
+  assert(doc.querySelector("#dueList li").classList.contains("over"));
+  assert.match($(w, "#dueSummary").textContent, /1 việc quá hạn/);
+  const progRow = () => [...doc.querySelectorAll("#rows tr")].find((r) => r.textContent.includes("Bài tiến độ"));
+  assert.match(progRow().textContent, /Nộp bài: .*quá hạn 2 ngày/);
+
+  // Bấm vào việc trong khung -> mở bài. Nộp bài, nhận yêu cầu sửa, rồi nộp lại.
+  doc.querySelector("#dueList li").click();
+  assert.strictEqual(pf.elements.title.value, "Bài tiến độ");
+  setDate("draft_done", localISO(-3));
+  setDate("submit_date", localISO(-1));
+  assert.strictEqual(pf.elements.status.value, "da_nop");
+  $(w, "#addRevision").click();
+  assert.strictEqual(pf.elements.status.value, "sua_bai", "có vòng sửa -> Cần sửa");
+  const rev = doc.querySelector("#revRows .rev");
+  rev.querySelector('[name="r_kind"]').value = "major";
+  rev.querySelector('[name="r_due"]').value = localISO(10);
+  rev.querySelector('[name="r_note"]').value = "Bổ sung thí nghiệm";
+  submit(w, "#articleForm");
+  await tick(w, 200);
+  assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
+  assert.strictEqual(dueItems().length, 1);
+  assert.match(dueItems()[0], /Còn 10 ngày.*Nộp bản sửa vòng 1/);
+  assert.match($(w, "#dueSummary").textContent, /1 bài cần sửa/);
+  progRow().click();
+  assert.strictEqual(doc.querySelectorAll("#revRows .rev").length, 1, "giữ vòng sửa khi mở lại");
+  assert.strictEqual(doc.querySelector('#revRows [name="r_kind"]').value, "major");
+  assert.strictEqual(doc.querySelector('#revRows [name="r_note"]').value, "Bổ sung thí nghiệm");
+  const r1 = doc.querySelector("#revRows .rev");
+  r1.querySelector('[name="r_submitted"]').value = localISO(-5);
+  r1.querySelector('[name="r_submitted"]').dispatchEvent(new w.Event("change", { bubbles: true }));
+  submit(w, "#articleForm");
+  await tick(w, 200);
+  assert.match($(w, "#formError").textContent, /nộp lại đang trước ngày nhận/, "kiểm thứ tự ngày vòng sửa");
+  r1.querySelector('[name="r_submitted"]').value = localISO(0);
+  r1.querySelector('[name="r_submitted"]').dispatchEvent(new w.Event("change", { bubbles: true }));
+  assert.strictEqual(pf.elements.status.value, "da_nop_sua");
+  submit(w, "#articleForm");
+  await tick(w, 200);
+  assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
+  assert.match(progRow().textContent, /Đã nộp bản sửa, chờ/);
+  assert.match(doc.querySelector("#dueList").textContent, /Chưa có hạn nào|Không có hạn/);
+  // Dọn bài thử tiến độ để phần sau đếm như cũ.
+  progRow().click();
   $(w, "#btnDelete").click();
   await tick(w, 200);
   assert.strictEqual(doc.querySelectorAll("#rows tr").length, 1);
