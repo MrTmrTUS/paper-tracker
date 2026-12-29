@@ -318,3 +318,5 @@ h1 .brand-sub { font-family: var(--serif); font-size: 11px; font-weight: 400; le
 .auth-logo { display: block; width: 200px; height: auto; margin: 0 auto 0; }
 .slogan { text-align: center; font-family: var(--serif); font-style: italic; color: var(--brass); font-size: 13px; margin: -4px 0 8px !important; }
 .auth-card h2 { text-align: center; }
+.invite-note { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; }
+.invite-note textarea { width: 100%; resize: vertical; font: inherit; }

@@ -1192,10 +1192,14 @@
   }
 
   /* ---------------- tab Quản trị ---------------- */
+  const INVITE_NOTE_KEY = "paper-tracker-invite-note";
+  const inviteNote = () => ($("#inviteNote").value || "").trim().slice(0, 2000);
   function inviteText(email) {
     const url = location.origin + location.pathname;
+    const note = inviteNote();
     return [
-      "Mời bạn vào nhóm quản lý bài báo.",
+      ...(note ? [note, ""] : []),
+      "Mời bạn vào nhóm quản lý bài báo Keel & Needle.",
       `Link: ${url}`,
       `Bạn đăng nhập bằng email ${email || "đã được thêm vào nhóm"}: bấm link trong email mời, hoặc mở link trên và bấm “Tạo tài khoản”.`,
       "Mật khẩu nhóm mình sẽ gửi riêng.",
@@ -1212,6 +1216,7 @@
   }
 
   async function openAdmin() {
+    if (!$("#inviteNote").value) $("#inviteNote").value = localStorage.getItem(INVITE_NOTE_KEY) || "";
     const adminOpt = $("#memberForm").elements.role.querySelector('option[value="admin"]');
     adminOpt.disabled = !canSeeStaff();
     adminOpt.hidden = !canSeeStaff();
@@ -1253,9 +1258,7 @@
             : el("span", { class: "pill s-sua_bai", text: "Chưa tham gia" });
         const actions = el("div", { class: "actions" },
           el("button", { type: "button", class: "btn link", text: "Sao chép lời mời", onclick: () => copyText(inviteText(m.email)) }),
-          isMe ? null : el("button", { type: "button", class: "btn link", text: "Gửi lại email mời", onclick: async () => {
-            try { await st.inviteMember(m.email); toast(`Đã gửi email mời tới ${m.email}.`); } catch (err) { $("#memberError").textContent = err.message; }
-          } }),
+          isMe ? null : el("button", { type: "button", class: "btn link", text: "Gửi lại email mời", onclick: () => sendInvite(m.email, m.name) }),
           isMe ? el("span", { class: "muted small", text: "(bạn)" }) : locked ? null : el("button", { type: "button", class: "btn link danger", text: "Gỡ", onclick: async () => {
             if (!confirm(`Gỡ ${m.email} khỏi nhóm? Người này sẽ không xem được dữ liệu nữa.`)) return;
             try { await st.removeMember(m.email); toast(`Đã gỡ ${m.email}.`); await renderMembers(); } catch (err) { $("#memberError").textContent = err.message; }
@@ -1277,20 +1280,42 @@
     const invite = document.querySelector('input[name="invite"]').checked;
     $("#memberError").textContent = "";
     const email = f.elements.email.value.trim().toLowerCase();
+    const name = f.elements.name.value.trim();
     try {
-      await state.store.addMember(email, f.elements.name.value, f.elements.role.value);
+      await state.store.addMember(email, name, f.elements.role.value);
       f.reset();
       await renderMembers();
       if (!invite) return toast(`Đã thêm ${email}.`);
-      try {
-        await state.store.inviteMember(email);
-        toast(`Đã thêm và gửi email mời tới ${email}.`);
-      } catch (err) {
-        $("#memberError").textContent = `Đã thêm ${email} nhưng chưa gửi được email mời: ${err.message} Bấm “Sao chép lời mời” để gửi qua tin nhắn.`;
-      }
+      await sendInvite(email, name, true);
     } catch (err) {
       $("#memberError").textContent = err.message;
     }
+  }
+
+  /* Gửi lời mời: email riêng có lời nhắn quản trị tự soạn (qua hàm gửi mail của nhóm),
+     rồi email đăng nhập một lần của Supabase. */
+  async function sendInvite(email, name, added) {
+    const st = state.store;
+    const note = inviteNote();
+    $("#memberError").textContent = "";
+    localStorage.setItem(INVITE_NOTE_KEY, note);
+    const lead = added ? `Đã thêm ${email}` : `Với ${email}`;
+    let noteErr = "";
+    if (note) {
+      try {
+        const out = await st.sendEmails([{ to: email, name: name || "", subject: "Mời tham gia nhóm Keel & Needle", text: inviteText(email) + "\n\nBạn sẽ nhận thêm một email đăng nhập; bấm link trong email đó là vào được app." }]);
+        const r = out && out.results && out.results[0];
+        if (r && !r.ok) noteErr = r.error || "gửi lỗi";
+      } catch (err) { noteErr = err.message; }
+    }
+    let loginErr = "";
+    try { await st.inviteMember(email); } catch (err) { loginErr = err.message; }
+    if (!noteErr && !loginErr) return toast(note ? `${lead}: đã gửi lời mời của bạn và email đăng nhập.` : `${lead}: đã gửi email mời.`);
+    const parts = [];
+    if (noteErr) parts.push(`chưa gửi được lời mời bạn soạn (${noteErr})`);
+    if (loginErr) parts.push(`chưa gửi được email đăng nhập (${loginErr})`);
+    if (note && !noteErr) parts.push("lời mời bạn soạn đã gửi");
+    $("#memberError").textContent = `${lead}: ${parts.join("; ")}. Bấm “Sao chép lời mời” để gửi qua Zalo hoặc tin nhắn, lời mời đã có sẵn lời nhắn của bạn.`;
   }
 
   async function savePassword(e) {

@@ -362,6 +362,10 @@
         <button type="submit" class="btn primary">Thêm</button>
       </form>
       <p class="muted small role-help"><strong>Quản trị:</strong> toàn quyền. <strong>Boss:</strong> như quản trị nhưng không xem chi nhân sự và nhận ròng, không cấp quyền quản trị. <strong>Thành viên:</strong> chỉ xem và cập nhật bài được giao (có email ở mục Người tham gia hoặc người phụ trách).</p>
+      <label class="invite-note">Lời mời gửi kèm (tự soạn, không bắt buộc)
+        <textarea id="inviteNote" rows="4" maxlength="2000" placeholder="Ví dụ: Chào anh Hùng, em mời anh vào team viết bài của Keel &amp; Needle. Anh đăng nhập theo link bên dưới nhé."></textarea>
+      </label>
+      <p class="muted small">Lời mời này đi trong một email riêng, gửi từ địa chỉ gửi mail của nhóm (cần đã cài phần gửi email nhắc việc). App tự thêm link vào app và cách đăng nhập ở cuối. Người được mời vẫn nhận thêm email đăng nhập một lần như trước.</p>
       <label class="check"><input type="checkbox" name="invite" form="memberForm" checked> Gửi email mời (link đăng nhập một lần, tự tạo tài khoản)</label>
       <p class="form-error" id="memberError" role="alert"></p>
       <p class="muted small">Supabase gói miễn phí chỉ gửi được vài email mỗi giờ. Nếu người được mời chưa nhận được, bấm “Sao chép lời mời” rồi gửi qua Zalo hoặc tin nhắn: họ mở link và bấm “Tạo tài khoản” bằng đúng email đã thêm. Mật khẩu nhóm luôn gửi riêng.</p>
