@@ -71,6 +71,7 @@
     state.articles = arts;
     state.goals = Object.fromEntries(goals.map((g) => [g.month, g]));
     render();
+    renderMyReminders().catch(() => {});
   }
 
   function visibleArticles() {
@@ -149,6 +150,7 @@
     $("#dueSummary").textContent = [over ? `${over} việc quá hạn` : "", revising ? `${revising} bài cần sửa` : "",
       items.length > shown.length ? `${items.length - shown.length} việc xa hơn 30 ngày` : ""].filter(Boolean).join(" · ");
     const list = $("#dueList");
+    renderReminderSuggestions();
     if (!shown.length) {
       list.replaceChildren(el("li", { class: "due-empty", text: items.length ? "Không có hạn nào trong 30 ngày tới." : "Chưa có hạn nào. Nhập ngày dự kiến xong bản thảo, dự kiến nộp hoặc hạn nộp bản sửa trong từng bài để app nhắc." }));
       return;
@@ -162,6 +164,159 @@
     el("span", { class: "d-date", text: fmtDate(x.date) }),
     el("span", { class: "d-rel", text: relDays(x.days) }),
     el("span", { class: "d-what" }, el("strong", { text: x.label }), " · ", x.a.title))));
+  }
+
+  /* ---------------- nhắc việc cho người phụ trách ---------------- */
+  const appUrl = () => location.origin + location.pathname;
+  function reminderMessage(x) {
+    const who = x.owner_name || "bạn";
+    const when = x.days < 0 ? `đã quá hạn ${-x.days} ngày (hạn ${fmtDate(x.date)})`
+      : x.days === 0 ? `đến hạn hôm nay (${fmtDate(x.date)})` : `đến hạn ngày ${fmtDate(x.date)}, còn ${x.days} ngày`;
+    return [
+      `Chào ${who},`,
+      `Bài “${x.a.title}” có việc “${x.label}” ${when}.`,
+      `Bạn cập nhật giúp tiến độ, hoặc báo mình nếu cần lùi hạn nhé. Xem trên app: ${appUrl()}`,
+      "Cảm ơn bạn!",
+    ].join("\n");
+  }
+  function openMail(to, subject, body) {
+    const a = el("a", { href: `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
+  async function markReminded(x) {
+    return markRemindedMany([x]);
+  }
+  async function markRemindedMany(items) {
+    const byArticle = new Map();
+    for (const x of items) {
+      const e = byArticle.get(x.a.id) || { a: x.a, keys: [] };
+      e.keys.push(x.key);
+      byArticle.set(x.a.id, e);
+    }
+    for (const { a, keys } of byArticle.values()) {
+      const reminded = { ...((a.progress || {}).reminded || {}) };
+      for (const k of keys) reminded[k] = S.todayISO();
+      await state.store.saveArticle({ ...a, progress: { ...(a.progress || {}), reminded } }, a.id);
+    }
+    await reload();
+  }
+  const emailSubject = (x) => `Nhắc việc: ${x.label} – ${x.a.title}`.slice(0, 200);
+  function isGroupMember(email) {
+    return !state.members || state.members.some((m) => m.email === String(email || "").toLowerCase());
+  }
+
+  function renderReminderSuggestions() {
+    const box = $("#remindBox");
+    if (!canSeeFinance()) { box.hidden = true; return; }
+    const sugg = S.reminderSuggestions(state.articles, S.todayISO());
+    box.hidden = !sugg.length;
+    $("#remindTitle").textContent = `Nên nhắc người phụ trách (${sugg.length})`;
+    const cloud = state.store && state.store.kind === "cloud";
+    const sendable = sugg.filter((x) => x.owner_email && isGroupMember(x.owner_email));
+    const allBtn = $("#btnRemindAll");
+    allBtn.hidden = !cloud || !sendable.length;
+    allBtn.textContent = `Gửi email tất cả (${sendable.length})`;
+    allBtn.onclick = async () => {
+      if (!confirm(`Gửi email nhắc tới ${new Set(sendable.map((x) => x.owner_email)).size} người cho ${sendable.length} việc? Nội dung như trong từng ô bên dưới.`)) return;
+      allBtn.disabled = true;
+      try {
+        const msgs = sendable.map((x) => ({ to: x.owner_email, name: x.owner_name, subject: emailSubject(x), text: msgOf(x) }));
+        const ok = [];
+        for (let i = 0; i < msgs.length; i += 20) {
+          const r = await state.store.sendEmails(msgs.slice(i, i + 20));
+          r.results.forEach((res, j) => { if (res.ok) ok.push(sendable[i + j]); });
+        }
+        for (const x of ok) await state.store.sendReminder(x.owner_email, { article_id: x.a.id, title: x.a.title, label: x.label, date: x.date, message: msgOf(x) }).catch(() => {});
+        if (ok.length) await markRemindedMany(ok);
+        toast(ok.length === sendable.length ? `Đã gửi ${ok.length} email nhắc.` : `Đã gửi ${ok.length}/${sendable.length} email; số còn lại bị lỗi, thử lại sau.`, ok.length !== sendable.length);
+      } catch (err) {
+        toast(err.message || String(err), true);
+      } finally {
+        allBtn.disabled = false;
+      }
+    };
+    const texts = new Map();
+    const msgOf = (x) => (texts.get(x.a.id + x.key) || { value: reminderMessage(x) }).value;
+    $("#remindList").replaceChildren(...sugg.map((x) => {
+      const act = async (fn, done) => {
+        try {
+          await fn();
+          await markReminded(x);
+          toast(done);
+        } catch (err) {
+          toast(err.message || String(err), true);
+        }
+      };
+      const box = el("textarea", { class: "r-msg", rows: "4", "aria-label": "Nội dung lời nhắc (sửa được)" });
+      box.value = reminderMessage(x);
+      texts.set(x.a.id + x.key, box);
+      const msg = { toString: () => box.value };
+      const inGroup = isGroupMember(x.owner_email);
+      return el("li", {},
+        el("div", { class: "r-main" },
+          el("div", {}, el("strong", { text: x.label }), " · ", x.a.title),
+          el("div", { class: "r-sub" + (x.days < 0 ? " over" : ""), text: [
+            `Phụ trách: ${x.owner_name || ""}${x.owner_email ? ` (${x.owner_email})` : ""}`.replace("Phụ trách:  (", "Phụ trách: ("),
+            `Hạn ${fmtDate(x.date)}, ${relDays(x.days).toLowerCase()}`,
+            x.last ? `đã nhắc ${fmtDate(x.last)}` : "chưa nhắc",
+          ].join(" · ") })),
+        el("div", { class: "r-actions" },
+          cloud ? el("button", {
+            type: "button", class: "btn primary", text: "Gửi email",
+            disabled: !x.owner_email || !inGroup ? true : null,
+            title: !x.owner_email ? "Cần email người phụ trách" : !inGroup ? "Email này chưa có trong nhóm (thêm ở tab Quản trị)" : "Gửi email thẳng từ app, kèm lời nhắc trong app",
+            onclick: () => act(async () => {
+              const r = await state.store.sendEmails([{ to: x.owner_email, name: x.owner_name, subject: emailSubject(x), text: String(msg) }]);
+              if (!r.results[0].ok) throw new S.ValidationError(r.results[0].error || "Gửi mail lỗi.");
+              await state.store.sendReminder(x.owner_email, { article_id: x.a.id, title: x.a.title, label: x.label, date: x.date, message: String(msg) }).catch(() => {});
+            }, `Đã gửi email nhắc tới ${x.owner_email}.`),
+          }) : null,
+          cloud ? el("button", {
+            type: "button", class: "btn ghost", text: "Chỉ nhắc trong app",
+            disabled: !x.owner_email || !inGroup ? true : null,
+            title: "Người phụ trách thấy lời nhắc khi mở app",
+            onclick: () => act(() => state.store.sendReminder(x.owner_email, { article_id: x.a.id, title: x.a.title, label: x.label, date: x.date, message: String(msg) }), `Đã gửi lời nhắc trong app tới ${x.owner_email}.`),
+          }) : null,
+          el("button", {
+            type: "button", class: cloud ? "btn link" : "btn ghost", text: "Mở hộp thư",
+            disabled: x.owner_email ? null : true, title: x.owner_email ? "Mở email soạn sẵn trong hộp thư của bạn" : "Cần email người phụ trách",
+            onclick: () => act(async () => openMail(x.owner_email, emailSubject(x), String(msg)), "Đã mở email soạn sẵn. Bấm Gửi trong hộp thư của bạn."),
+          }),
+          el("button", {
+            type: "button", class: "btn link", text: "Sao chép",
+            onclick: () => act(async () => { await copyPlain(String(msg)); }, "Đã sao chép lời nhắc, dán vào Zalo hoặc tin nhắn để gửi."),
+          })),
+        box);
+    }));
+  }
+
+  async function copyPlain(text) {
+    try { await navigator.clipboard.writeText(text); } catch (e) { prompt("Sao chép nội dung dưới đây:", text); }
+  }
+
+  /* Lời nhắc quản trị gửi cho mình (chế độ dùng chung). */
+  async function renderMyReminders() {
+    const st = state.store;
+    const card = $("#myReminders");
+    if (!st || st.kind !== "cloud") { card.hidden = true; return; }
+    const list = await st.listMyReminders().catch(() => []);
+    card.hidden = !list.length;
+    $("#myRemTitle").textContent = `Lời nhắc cho bạn (${list.length})`;
+    $("#myRemList").replaceChildren(...list.map((r) => {
+      const art = state.articles.find((a) => a.id === r.article_id);
+      return el("li", {},
+        el("div", { class: "r-main" },
+          el("div", {}, el("strong", { text: r.label || "Nhắc việc" }), " · ", r.title || ""),
+          el("div", { class: "r-sub", text: `Từ ${r.created_by} · ${new Date(r.created_at).toLocaleString("vi-VN")}${r.date ? ` · hạn ${fmtDate(r.date)}` : ""}` })),
+        el("div", { class: "r-actions" },
+          art ? el("button", { type: "button", class: "btn ghost", text: "Mở bài", onclick: () => openArticle(art) }) : null,
+          el("button", { type: "button", class: "btn primary", text: "Đã xem", onclick: async () => {
+            try { await st.markReminderSeen(r.id); await renderMyReminders(); } catch (err) { toast(err.message, true); }
+          } })),
+        r.message ? el("div", { class: "r-msg", text: r.message }) : null);
+    }));
   }
 
   function renderYear() {
@@ -260,6 +415,10 @@
     const f = $("#articleForm");
     const out = {};
     for (const [k] of S.PROGRESS_DATES) out[k] = f.elements[k].value;
+    out.owner_name = f.elements.owner_name.value;
+    out.owner_email = f.elements.owner_email.value;
+    const prev = state.editingArticle && state.editingArticle.progress;
+    if (prev && prev.reminded) out.reminded = prev.reminded; // giữ lịch sử nhắc
     out.revisions = [...document.querySelectorAll("#revRows .rev")].map((r) => ({
       received: r.querySelector('[name="r_received"]').value, kind: r.querySelector('[name="r_kind"]').value,
       due: r.querySelector('[name="r_due"]').value, submitted: r.querySelector('[name="r_submitted"]').value,
@@ -307,6 +466,7 @@
     const f = $("#articleForm");
     f.reset();
     state.editingId = a ? a.id : null;
+    state.editingArticle = a || null;
     $("#dlgTitle").textContent = a ? "Sửa bài" : "Thêm bài";
     $("#btnDelete").hidden = !a;
     $("#formError").textContent = "";
@@ -321,6 +481,11 @@
     updateMoneySummary();
     setArticleJournal(data.journal || null, data.journal_name || "");
     const prog = data.progress || {};
+    f.elements.owner_name.value = prog.owner_name || "";
+    f.elements.owner_email.value = prog.owner_email || "";
+    const names = new Set([...(data.participants || []).map((p) => p.name), ...(state.members || []).map((m) => m.name)].filter(Boolean));
+    $("#ownerNames").replaceChildren(...[...names].map((n) => el("option", { value: n })));
+    $("#ownerEmails").replaceChildren(...(state.members || []).map((m) => el("option", { value: m.email, label: m.name || m.email })));
     for (const [k] of S.PROGRESS_DATES) f.elements[k].value = prog[k] || "";
     $("#revRows").replaceChildren(...(prog.revisions || []).map((r, i) => revRow(r, i)));
     $("#statusHint").textContent = "";
@@ -719,6 +884,12 @@
     $("#articleForm").addEventListener("change", (e) => {
       if (e.target.type === "date" || e.target.name === "r_kind") autoStatus();
     });
+    // Chọn tên người phụ trách là thành viên nhóm -> tự điền email.
+    $("#articleForm").elements.owner_name.addEventListener("change", (e) => {
+      const f = $("#articleForm");
+      const m = (state.members || []).find((x) => x.name && x.name === e.target.value);
+      if (m && !f.elements.owner_email.value) f.elements.owner_email.value = m.email;
+    });
     $("#addRevision").addEventListener("click", () => {
       const n = document.querySelectorAll("#revRows .rev").length;
       const r = revRow({ received: S.todayISO(), kind: "minor" }, n);
@@ -845,6 +1016,7 @@
     if (!(await st.tryCachedKey())) return showLock("unlock");
     showView("main");
     $("#storageNote").textContent = `Dữ liệu dùng chung, đã mã hóa · ${st.me.role === "admin" ? "quản trị" : "thành viên"}`;
+    try { state.members = await st.listMembers(); } catch (e) { state.members = null; }
     await reload();
     if (st.unreadable) toast(`${st.unreadable} bài không mở được bằng mật khẩu nhóm hiện tại.`, true);
   }

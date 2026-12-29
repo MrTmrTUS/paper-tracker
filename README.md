@@ -65,6 +65,34 @@ Mỗi bài có các **mốc**: ngày có ý tưởng, bắt đầu viết, dự 
 
 Khung **Việc sắp tới** ở đầu trang liệt kê các hạn còn mở trong 30 ngày (xong bản thảo, nộp bài, nộp bản sửa), hạn quá hạn hiện đỏ; bấm vào để mở bài. Cột trạng thái trong bảng cũng ghi hạn gần nhất của từng bài.
 
+### Nhắc việc cho người phụ trách
+
+Mỗi bài có ô **Người phụ trách viết** (tên, email). Khung **Việc sắp tới** có mục **Nên nhắc người phụ trách** (chỉ quản trị thấy): các hạn còn 7 ngày trở xuống hoặc đã quá hạn, chưa nhắc trong 2 ngày qua. Nội dung lời nhắc soạn sẵn (tên bài, việc, hạn, link app) và sửa được trước khi gửi. Mỗi gợi ý có:
+
+- **Gửi email** (chế độ dùng chung): gửi thẳng từ app, kèm lời nhắc trong app. Cần cài hàm gửi mail một lần, xem dưới.
+- **Gửi email tất cả**: nhắc một lượt mọi việc trong danh sách.
+- **Chỉ nhắc trong app**: người phụ trách thấy khung **Lời nhắc cho bạn** khi mở app, bấm **Đã xem**.
+- **Mở hộp thư**: mở email soạn sẵn trong hộp thư của bạn (không cần cài gì).
+- **Sao chép**: để gửi qua Zalo / tin nhắn.
+
+App ghi lại ngày nhắc của từng hạn để không nhắc trùng. Người nhận email / lời nhắc trong app phải là thành viên nhóm.
+
+#### Gửi email nhắc việc (cài một lần, khoảng 15 phút)
+
+Email gửi qua **Brevo** (miễn phí 300 email/ngày, chỉ cần xác minh địa chỉ người gửi, không cần tên miền riêng) bằng một hàm nhỏ chạy trên Supabase. Hàm chỉ cho **quản trị** gọi và chỉ gửi tới **email thành viên trong nhóm**, nên không bị dùng để gửi thư rác.
+
+1. **Brevo**: đăng ký ở https://www.brevo.com. Vào **Senders, Domains & Dedicated IPs → Senders → Add a sender**, nhập email bạn muốn dùng làm người gửi và xác minh bằng mã gửi về hộp thư đó. Vào **SMTP & API → API Keys → Generate a new API key**, chép khóa (bắt đầu bằng `xkeysib-`). Khóa này chỉ dán vào Supabase ở bước 3, không gửi cho ai.
+2. **Bảng lời nhắc**: chạy lại tệp `supabase/setup.sql` mới nhất (hoặc đoạn tạo bảng `paper_reminders` trong đó) ở **SQL Editor**.
+3. **Hàm gửi mail**: Supabase → **Edge Functions → Deploy a new function → Via Editor**, đặt tên đúng `send-reminder`, xóa mã mẫu, dán toàn bộ tệp [`supabase/functions/send-reminder/index.ts`](supabase/functions/send-reminder/index.ts), bấm **Deploy**. Giữ nguyên tùy chọn kiểm tra JWT (Verify JWT) đang bật.
+4. **Secrets**: **Edge Functions → Secrets**, thêm:
+   - `BREVO_API_KEY` = khóa ở bước 1
+   - `MAIL_FROM` = email người gửi đã xác minh ở bước 1
+   - `MAIL_FROM_NAME` = tên hiển thị, ví dụ `Nhóm bài báo` (không bắt buộc)
+   - `ALLOWED_ORIGINS` = `https://mrtmrtus.github.io`
+5. Mở app, bấm **Gửi email** ở một gợi ý để thử. Email có địa chỉ trả lời là email của quản trị đã bấm gửi.
+
+Nếu email vào mục Spam: nhờ người nhận đánh dấu “Không phải thư rác”, hoặc xác thực tên miền người gửi trong Brevo (**Senders, Domains → Domains**).
+
 ### Tài chính: chỉ quản trị xem
 
 Phí nộp / phí đăng, thưởng mục tiêu, chi trả cho từng người tham gia, thuế và **nhận ròng** (= thưởng − phí đăng − chi nhân sự − thuế) được lưu riêng trong bảng `paper_finance`. Máy chủ chỉ trả bảng này cho tài khoản **Quản trị**; thành viên thường không thấy các ô, cột và thẻ số liệu về tiền, kể cả khi biết mật khẩu nhóm. Thành viên sửa bài cũng không làm mất số tiền quản trị đã nhập.
@@ -143,12 +171,14 @@ docs/             Giao diện web (GitHub Pages phục vụ thư mục này)
   store.js        Lớp dữ liệu: tự chọn SQLite (app.py) → Supabase (nếu có config) → trình duyệt
   app.js          Giao diện
 supabase/
-  setup.sql       Bảng (paper_vault, paper_articles, paper_goals, members), phân quyền (RLS), quản trị đầu tiên
+  setup.sql       Bảng (paper_vault, paper_articles, paper_finance, paper_goals, paper_reminders, members), phân quyền (RLS), quản trị đầu tiên
+  functions/send-reminder/index.ts   Hàm gửi email nhắc việc (Edge Function, qua Brevo)
 tests/
   test_app.py         Kiểm tra máy chủ:  py -m unittest discover -s tests
   ui_smoke.js         Kiểm tra giao diện bằng jsdom:  npm i jsdom && node tests/ui_smoke.js
   mock_supabase.py    Supabase giả để kiểm tra bản dùng chung
   ui_cloud_smoke.js   npm i jsdom fake-indexeddb; py tests/mock_supabase.py 54321; node tests/ui_cloud_smoke.js
+  test_send_reminder.mjs  node --experimental-strip-types tests/test_send_reminder.mjs
 ```
 
 Dữ liệu trong SQLite và Supabase có cùng các trường (trên Supabase các trường nằm trong cột `payload` đã mã hóa). SQLite: bảng `articles` (mỗi bài), `participants` (người tham gia của từng bài), `goals` (mục tiêu theo tháng), `meta` (phiên bản lược đồ). Bài đã có sẵn cột `journal_name` và `journal_url` để bản 2 tra trang tạp chí và tìm template.

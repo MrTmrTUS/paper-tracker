@@ -28,7 +28,10 @@ async function boot() {
   w.confirm = () => true;
   w.URL.createObjectURL = () => "blob:x";
   w.URL.revokeObjectURL = () => {};
-  w.HTMLAnchorElement.prototype.click = function () { w.__downloads = (w.__downloads || []).concat(this.download); };
+  w.HTMLAnchorElement.prototype.click = function () {
+    if (this.download) w.__downloads = (w.__downloads || []).concat(this.download);
+    w.__hrefs = (w.__hrefs || []).concat(this.getAttribute("href"));
+  };
   const journalFetch = makeJournalFetch(journalCalls);
   w.fetch = (u, o) => {
     const fake = journalFetch(new URL(u, w.location.href));
@@ -188,6 +191,8 @@ function submit(w, sel) {
   assert.match($(w, "#statusHint").textContent, /Đang viết/);
   setDate("draft_due", localISO(3));
   setDate("submit_plan", localISO(-2));
+  pf.elements.owner_name.value = "Trần B";
+  pf.elements.owner_email.value = "B@Example.com";
   pf.elements.goal_month.value = thisMonth;
   submit(w, "#articleForm");
   await tick(w, 200);
@@ -200,6 +205,21 @@ function submit(w, sel) {
   assert.match($(w, "#dueSummary").textContent, /1 việc quá hạn/);
   const progRow = () => [...doc.querySelectorAll("#rows tr")].find((r) => r.textContent.includes("Bài tiến độ"));
   assert.match(progRow().textContent, /Nộp bài: .*quá hạn 2 ngày/);
+
+  // Gợi ý nhắc người phụ trách: 2 việc (quá hạn và còn 3 ngày).
+  assert(!$(w, "#remindBox").hidden, "có gợi ý nhắc");
+  assert.strictEqual(doc.querySelectorAll("#remindList li").length, 2);
+  const firstSugg = doc.querySelector("#remindList li");
+  assert.match(firstSugg.textContent, /Nộp bài.*Bài tiến độ.*Trần B \(b@example\.com\).*chưa nhắc/s);
+  assert.match(firstSugg.querySelector("textarea").value, /Chào Trần B,[\s\S]*đã quá hạn 2 ngày/);
+  assert($(w, "#btnRemindAll").hidden, "bản cá nhân không có gửi email trực tiếp");
+  firstSugg.querySelector("textarea").value = "Nhắc riêng: nộp bài nhé";
+  [...firstSugg.querySelectorAll("button")].find((b) => b.textContent === "Mở hộp thư").click();
+  await tick(w, 300);
+  const mail = w.__hrefs.find((h) => h.startsWith("mailto:"));
+  assert(mail && mail.startsWith("mailto:b%40example.com?subject=") && decodeURIComponent(mail).includes("Nhắc riêng: nộp bài nhé"), mail);
+  assert.strictEqual(doc.querySelectorAll("#remindList li").length, 1, "việc vừa nhắc rời khỏi gợi ý");
+  assert.match(doc.querySelector("#remindList li").textContent, /Xong bản thảo/);
 
   // Bấm vào việc trong khung -> mở bài. Nộp bài, nhận yêu cầu sửa, rồi nộp lại.
   doc.querySelector("#dueList li").click();

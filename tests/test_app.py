@@ -165,6 +165,12 @@ class ServerTest(unittest.TestCase):
         self.assertNotIn("bogus", a["progress"])
         self.assertEqual(len(a["progress"]["revisions"]), 1)
         self.assertEqual(a["progress"]["revisions"][0]["kind"], "major")
+        s, a2 = self.call("PUT", f"/api/articles/{a['id']}", dict(body, progress={
+            "owner_name": "Bạn B", "owner_email": "B@Test.com", "reminded": {"submit|2027-02-01": "2027-01-30", "x": "y"}}))
+        self.assertEqual(s, 200, a2)
+        self.assertEqual((a2["progress"]["owner_email"], a2["progress"]["reminded"]), ("b@test.com", {"submit|2027-02-01": "2027-01-30"}))
+        s, r = self.call("PUT", f"/api/articles/{a['id']}", dict(body, progress={"owner_email": "khong-hop-le"}))
+        self.assertEqual(s, 400)
         bad = dict(body, progress={"revisions": [{"received": "2027-03-10", "submitted": "2027-03-01"}]})
         s, r = self.call("POST", "/api/articles", bad)
         self.assertEqual(s, 400)

@@ -142,6 +142,34 @@ grant select, insert, update, delete
 revoke all on function public.is_member(), public.is_admin() from anon, public;
 grant execute on function public.is_member(), public.is_admin() to authenticated;
 
+-- Lời nhắc việc quản trị gửi cho người phụ trách. Nội dung mã hóa; người nhận chỉ thấy lời nhắc
+-- gửi cho email của mình và chỉ đánh dấu được "đã xem".
+create table if not exists public.paper_reminders (
+  id         bigint generated always as identity primary key,
+  to_email   text not null check (to_email = lower(to_email) and to_email like '%@%'),
+  payload    text not null check (payload like 'v1.%' and length(payload) <= 20000),
+  created_by text not null default coalesce(lower(auth.jwt() ->> 'email'), ''),
+  created_at timestamptz not null default now(),
+  seen_at    timestamptz
+);
+alter table public.paper_reminders enable row level security;
+drop policy if exists reminders_read   on public.paper_reminders;
+drop policy if exists reminders_insert on public.paper_reminders;
+drop policy if exists reminders_seen   on public.paper_reminders;
+drop policy if exists reminders_delete on public.paper_reminders;
+create policy reminders_read on public.paper_reminders for select to authenticated
+  using (public.is_admin() or (public.is_member() and to_email = lower(auth.jwt() ->> 'email')));
+create policy reminders_insert on public.paper_reminders for insert to authenticated
+  with check (public.is_admin());
+create policy reminders_seen on public.paper_reminders for update to authenticated
+  using (public.is_admin() or (public.is_member() and to_email = lower(auth.jwt() ->> 'email')))
+  with check (public.is_admin() or (public.is_member() and to_email = lower(auth.jwt() ->> 'email')));
+create policy reminders_delete on public.paper_reminders for delete to authenticated
+  using (public.is_admin());
+revoke all on public.paper_reminders from anon, authenticated;
+grant select, insert, delete on public.paper_reminders to authenticated;
+grant update (seen_at) on public.paper_reminders to authenticated;
+
 -- Cho tab Quản trị: ai trong danh sách đã tạo tài khoản / đăng nhập (chỉ quản trị xem được).
 create or replace function public.member_status()
 returns table (email text, joined boolean, last_sign_in_at timestamptz)

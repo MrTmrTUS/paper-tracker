@@ -23,6 +23,9 @@ articles = {}
 goals = {}
 vault = {}
 finance = {}
+reminders = {}
+emails_sent = []
+rem_ids = itertools.count(1)
 otp_sent = set()
 ids = itertools.count(1)
 STATUSES = {"dang_viet", "da_nop", "phan_bien", "sua_bai", "chap_nhan", "da_dang", "tu_choi"}
@@ -65,7 +68,7 @@ class H(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/__dump":
             return self.send(200, {"articles": list(articles.values()), "goals": list(goals.values()), "vault": vault.get(1),
-                                   "finance": list(finance.values())})
+                                   "finance": list(finance.values()), "reminders": list(reminders.values()), "emails": emails_sent})
         if u.path == "/__magic":  # giả lập bấm link trong email mời
             if q["email"] not in otp_sent:
                 return self.send(404, {})
@@ -78,6 +81,17 @@ class H(BaseHTTPRequestHandler):
             return self.send(401, {"message": "No API key found in request"})
         if u.path.startswith("/auth/v1/"):
             return self.auth(method, u.path[9:], q)
+        if u.path == "/functions/v1/send-reminder":  # giả lập hàm gửi mail (logic thật: supabase/functions/send-reminder)
+            me = self.who()
+            if not me or members.get(me, {}).get("role") != "admin":
+                return self.send(403, {"error": "Chỉ quản trị gửi được email nhắc."})
+            msgs = self.body()["messages"]
+            bad = [m["to"].lower() for m in msgs if m["to"].lower() not in members]
+            if bad:
+                return self.send(400, {"error": "Không phải thành viên nhóm: " + ", ".join(bad)})
+            for m in msgs:
+                emails_sent.append(dict(m, to=m["to"].lower(), reply_to=me))
+            return self.send(200, {"sent": len(msgs), "results": [{"to": m["to"], "ok": True, "error": ""} for m in msgs]})
         if u.path.startswith("/rest/v1/"):
             return self.rest(method, u.path[9:], q)
         return self.send(404, {"message": "not found"})
@@ -134,15 +148,35 @@ class H(BaseHTTPRequestHandler):
             if not admin:
                 return self.send(200, [])
             return self.send(200, [{"email": e, "joined": bool(users.get(e, {}).get("confirmed")), "last_sign_in_at": None} for e in members])
-        store = {"members": members, "paper_articles": articles, "paper_goals": goals, "paper_vault": vault, "paper_finance": finance}.get(table)
+        store = {"members": members, "paper_articles": articles, "paper_goals": goals, "paper_vault": vault, "paper_finance": finance, "paper_reminders": reminders}.get(table)
         if store is None:
             return self.send(404, {"message": "no table"})
         filters = {k: unquote(v[3:]) for k, v in q.items() if v.startswith("eq.")}
-        keyname = {"members": "email", "paper_articles": "id", "paper_goals": "month", "paper_vault": "id", "paper_finance": "article_id"}[table]
+        nulls = [k for k, v in q.items() if v == "is.null"]
+        keyname = {"members": "email", "paper_articles": "id", "paper_goals": "month", "paper_vault": "id", "paper_finance": "article_id", "paper_reminders": "id"}[table]
 
         def match(row):
-            return all(str(row.get(k)) == v for k, v in filters.items())
+            return all(str(row.get(k)) == v for k, v in filters.items()) and all(row.get(k) is None for k in nulls)
 
+        if table == "paper_reminders":  # RLS: quản trị thấy hết, thành viên chỉ thấy lời nhắc gửi mình
+            if method == "GET":
+                rows = [r for r in reminders.values() if match(r) and (admin or (member and r["to_email"] == me))]
+                return self.send(200, rows)
+            if method == "POST":
+                if not admin:
+                    return self.send(403, {"code": "42501", "message": 'new row violates row-level security policy for table "paper_reminders"'})
+                b = self.body()
+                rid = next(rem_ids)
+                reminders[rid] = dict(b, id=rid, created_by=me, created_at=time.strftime("%Y-%m-%dT%H:%M:%S"), seen_at=None)
+                return self.send(201)
+            if method == "PATCH":
+                b = self.body()
+                if set(b) - {"seen_at"}:
+                    return self.send(403, {"code": "42501", "message": "permission denied for table paper_reminders"})
+                for r in reminders.values():
+                    if match(r) and (admin or r["to_email"] == me):
+                        r["seen_at"] = b["seen_at"]
+                return self.send(204)
         visible = admin if table == "paper_finance" else member  # RLS: tài chính chỉ quản trị
         writable = admin if table in ("members", "paper_vault", "paper_finance") else member
         prefer = self.headers.get("Prefer", "")

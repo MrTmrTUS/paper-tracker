@@ -245,6 +245,19 @@
       return row;
     }).filter((r) => r.received || r.due || r.submitted || r.note);
     if (revisions.length) out.revisions = revisions;
+    const ownerName = String(src.owner_name ?? "").trim().slice(0, 200);
+    const ownerEmail = String(src.owner_email ?? "").trim().toLowerCase().slice(0, 200);
+    if (ownerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) throw new ValidationError("Email người phụ trách không hợp lệ.");
+    if (ownerName) out.owner_name = ownerName;
+    if (ownerEmail) out.owner_email = ownerEmail;
+    // Lần nhắc gần nhất cho từng hạn: { "submit|2027-01-10": "2027-01-05", ... }
+    if (src.reminded && typeof src.reminded === "object" && !Array.isArray(src.reminded)) {
+      const rem = {};
+      for (const [k, v] of Object.entries(src.reminded).slice(-50)) {
+        if (/^(draft|submit|revision\d{1,2})\|\d{4}-\d{2}-\d{2}$/.test(k) && DATE_RE.test(String(v))) rem[k] = String(v);
+      }
+      if (Object.keys(rem).length) out.reminded = rem;
+    }
     return out;
   }
 
@@ -272,12 +285,30 @@
     const out = [];
     const closed = a.status === "tu_choi" || a.status === "chap_nhan" || a.status === "da_dang";
     if (closed) return out;
-    if (p.draft_due && !p.draft_done && NOT_SUBMITTED.has(a.status)) out.push({ kind: "draft", date: p.draft_due, label: "Xong bản thảo" });
-    if (p.submit_plan && !a.submit_date) out.push({ kind: "submit", date: p.submit_plan, label: "Nộp bài" });
+    if (p.draft_due && !p.draft_done && NOT_SUBMITTED.has(a.status)) out.push({ kind: "draft", key: `draft|${p.draft_due}`, date: p.draft_due, label: "Xong bản thảo" });
+    if (p.submit_plan && !a.submit_date) out.push({ kind: "submit", key: `submit|${p.submit_plan}`, date: p.submit_plan, label: "Nộp bài" });
     (p.revisions || []).forEach((r, i) => {
-      if (r.due && !r.submitted) out.push({ kind: "revision", date: r.due, label: `Nộp bản sửa vòng ${i + 1}` });
+      if (r.due && !r.submitted) out.push({ kind: "revision", key: `revision${i + 1}|${r.due}`, date: r.due, label: `Nộp bản sửa vòng ${i + 1}` });
     });
     return out;
+  }
+
+  /* Gợi ý nhắc: hạn còn ≤ withinDays ngày (gồm quá hạn), bài có người phụ trách,
+   * và chưa nhắc cho hạn đó trong cooldown ngày gần đây. */
+  function reminderSuggestions(articles, today, withinDays = 7, cooldown = 2) {
+    const out = [];
+    for (const a of articles) {
+      const p = a.progress || {};
+      if (!p.owner_name && !p.owner_email) continue;
+      for (const d of openDeadlines(a)) {
+        const days = daysBetween(today, d.date);
+        if (days > withinDays) continue;
+        const last = (p.reminded || {})[d.key] || "";
+        if (last && daysBetween(last, today) < cooldown) continue;
+        out.push({ ...d, a, days, last, owner_name: p.owner_name || "", owner_email: p.owner_email || "" });
+      }
+    }
+    return out.sort((x, y) => x.date.localeCompare(y.date));
   }
   function daysBetween(fromISO, toISO) {
     return Math.round((Date.parse(toISO + "T00:00:00Z") - Date.parse(fromISO + "T00:00:00Z")) / 86400000);
@@ -962,6 +993,53 @@
       const e = String(email || "").trim().toLowerCase();
       await this._auth("POST", "otp?redirect_to=" + encodeURIComponent(this.redirectUrl()), { email: e, create_user: true });
     }
+    /* ---- lời nhắc trong app ---- */
+    async sendReminder(toEmail, data) {
+      const to = String(toEmail || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new ValidationError("Cần email người phụ trách để nhắc trong app.");
+      const payload = await sealJson(this._needKey(), {
+        article_id: Number(data.article_id) || null, title: String(data.title || "").slice(0, 500),
+        label: String(data.label || "").slice(0, 200), date: DATE_RE.test(String(data.date)) ? data.date : "",
+        message: String(data.message || "").slice(0, 3000),
+      }, "pt1:reminder:" + to);
+      await this._rest("POST", "paper_reminders", { to_email: to, payload }, "return=minimal");
+    }
+    /* Gửi email qua hàm send-reminder trên Supabase (quản trị). messages: [{to, name, subject, text}] */
+    async sendEmails(messages) {
+      await this._ensureFresh();
+      let res;
+      try {
+        res = await fetch(`${this.url}/functions/v1/send-reminder`, {
+          method: "POST",
+          headers: { apikey: this.key, Authorization: "Bearer " + this.session.access_token, "Content-Type": "application/json" },
+          body: JSON.stringify({ messages }),
+        });
+      } catch (e) {
+        throw new ValidationError("Không gọi được hàm gửi mail. Kiểm tra đã cài hàm send-reminder và ALLOWED_ORIGINS trên Supabase.");
+      }
+      const out = await res.json().catch(() => ({}));
+      if (res.status === 404) throw new ValidationError("Chưa cài hàm gửi mail send-reminder trên Supabase (xem README, mục Gửi email nhắc việc).");
+      if (!res.ok && !(out && out.results)) throw new ValidationError(out.error || out.message || `Gửi mail lỗi ${res.status}`);
+      return out; // { sent, results: [{to, ok, error}] }
+    }
+    async listMyReminders() {
+      if (!this.session || !this.dek) return [];
+      const me = (this.session.email || "").toLowerCase();
+      let rows;
+      try {
+        rows = await this._rest("GET", "paper_reminders?select=*&seen_at=is.null&order=created_at.desc&to_email=eq." + encodeURIComponent(me));
+      } catch (e) {
+        return []; // Supabase chưa có bảng paper_reminders
+      }
+      const out = [];
+      for (const r of rows || []) {
+        try { out.push({ id: r.id, created_by: r.created_by, created_at: r.created_at, ...(await unsealJson(this.dek, r.payload, "pt1:reminder:" + r.to_email)) }); } catch (e) { /* bỏ qua */ }
+      }
+      return out;
+    }
+    async markReminderSeen(id) {
+      await this._rest("PATCH", `paper_reminders?id=eq.${Number(id)}`, { seen_at: new Date().toISOString() }, "return=minimal");
+    }
     async removeMember(email) {
       await this._rest("DELETE", "members?email=eq." + encodeURIComponent(String(email).toLowerCase()));
     }
@@ -1008,7 +1086,7 @@
 
   global.PaperStore = {
     STATUSES, SUBMITTED, NOT_SUBMITTED, ACCEPTED, MONTH_RE, ValidationError,
-    PROGRESS_DATES, REVISION_KINDS, cleanProgress, suggestStatus, openDeadlines, daysBetween,
+    PROGRESS_DATES, REVISION_KINDS, cleanProgress, suggestStatus, openDeadlines, daysBetween, reminderSuggestions,
     cleanArticle, cleanJournal, normIssn, totals, toInt, evalMoney, isFormula, personnelCost, netAmount, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey, MIN_GROUP_PASS,
   };
 })(typeof window !== "undefined" ? window : globalThis);

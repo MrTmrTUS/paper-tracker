@@ -193,6 +193,31 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   assert.match($(w, "#lockTitle").textContent, /Nhập mật khẩu nhóm/);
   await lock(w, GROUP, null, () => shown(w, "#mainView") && rows(w) === 1);
 
+  // 7b. Nhắc việc: giao b phụ trách, có vòng sửa hạn còn 2 ngày -> gợi ý -> gửi email thẳng từ app.
+  const ld = (n) => { const d = new Date(); d.setDate(d.getDate() + n); const p = (x) => String(x).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+  w.document.querySelector("#rows tr").click();
+  const af7 = $(w, "#articleForm");
+  af7.elements.owner_name.value = "Bạn B";
+  af7.elements.owner_email.value = "b@test.com";
+  $(w, "#addRevision").click();
+  w.document.querySelector('#revRows [name="r_due"]').value = ld(2);
+  await submit(w, "#articleForm", () => !$(w, "#articleDialog").open, "lưu người phụ trách");
+  await waitFor(() => !$(w, "#remindBox").hidden && w.document.querySelectorAll("#remindList li").length === 1, "gợi ý nhắc");
+  assert(!$(w, "#btnRemindAll").hidden);
+  const sug = w.document.querySelector("#remindList li");
+  assert.match(sug.textContent, /Nộp bản sửa vòng 1.*Bạn B \(b@test\.com\)/s);
+  sug.querySelector("textarea").value = "Chào B, nộp bản sửa giúp mình trước hạn nhé.";
+  [...sug.querySelectorAll("button")].find((b) => b.textContent === "Gửi email").click();
+  await waitFor(() => /Đã gửi email nhắc/.test($(w, "#toast").textContent), "gửi email");
+  await waitFor(() => $(w, "#remindBox").hidden, "hết gợi ý sau khi nhắc");
+  const d7 = await dump();
+  assert.strictEqual(d7.emails.length, 1);
+  assert.strictEqual(d7.emails[0].to, "b@test.com");
+  assert.match(d7.emails[0].subject, /Nhắc việc: Nộp bản sửa vòng 1/);
+  assert.strictEqual(d7.emails[0].text, "Chào B, nộp bản sửa giúp mình trước hạn nhé.");
+  assert.strictEqual(d7.reminders.length, 1);
+  assert(d7.reminders[0].payload.startsWith("v1.") && !JSON.stringify(d7.reminders).includes("nộp bản sửa"), "lời nhắc trong app được mã hóa");
+
   // 8. Quản trị đổi mật khẩu nhóm (trong tab Quản trị).
   $(w, "#btnMembers").click();
   await waitFor(() => shown(w, "#adminView"), "tab Quản trị");
@@ -219,6 +244,12 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   await lock(w, GROUP2, null, () => shown(w, "#mainView") && rows(w) === 1);
   assert(!shown(w, "#btnMembers"));
   assert.strictEqual($(w, "#goalTarget").textContent.trim(), "/ 3");
+  // b thấy lời nhắc quản trị gửi, bấm Đã xem.
+  await waitFor(() => !$(w, "#myReminders").hidden, "lời nhắc cho b");
+  assert.match($(w, "#myRemList").textContent, /Nộp bản sửa vòng 1.*Từ namu@test\.com.*nộp bản sửa giúp mình/s);
+  assert($(w, "#remindBox").hidden, "thành viên thường không thấy gợi ý nhắc");
+  [...w.document.querySelectorAll("#myRemList button")].find((b) => b.textContent === "Đã xem").click();
+  await waitFor(() => $(w, "#myReminders").hidden, "đã xem lời nhắc");
   // Thành viên thường không thấy tiền.
   assert(w.document.body.classList.contains("no-finance"), "thành viên không thấy tài chính");
   const rowText = w.document.querySelector("#rows tr").textContent;

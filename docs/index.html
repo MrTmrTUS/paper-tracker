@@ -90,6 +90,11 @@
       </div>
     </section>
 
+    <section class="card my-reminders" id="myReminders" hidden>
+      <div class="card-head"><h2 id="myRemTitle">Lời nhắc cho bạn</h2></div>
+      <ul class="remind-list" id="myRemList"></ul>
+    </section>
+
     <section class="cards">
       <article class="card goal">
         <div class="card-head">
@@ -114,6 +119,14 @@
         <span class="muted small" id="dueSummary"></span>
       </div>
       <ul class="due-list" id="dueList"></ul>
+      <div class="remind-box" id="remindBox" hidden>
+        <div class="card-head">
+          <h3 id="remindTitle">Nên nhắc người phụ trách</h3>
+          <span class="muted small">Hạn còn 7 ngày trở xuống hoặc đã quá hạn, chưa nhắc trong 2 ngày qua. Nội dung sửa được trước khi gửi.</span>
+          <button type="button" class="btn primary" id="btnRemindAll" hidden>Gửi email tất cả</button>
+        </div>
+        <ul class="remind-list" id="remindList"></ul>
+      </div>
     </section>
 
     <section class="card year">
@@ -186,6 +199,11 @@
         <div class="span2 jcard" id="journalCard" hidden></div>
         <fieldset class="span2 progress-box">
           <legend>Tiến độ</legend>
+          <div class="owner-row">
+            <label>Người phụ trách viết<input name="owner_name" list="ownerNames" placeholder="Họ tên" autocomplete="off"></label>
+            <label>Email người phụ trách (để nhắc việc)<input name="owner_email" type="email" list="ownerEmails" placeholder="ten@example.com" autocomplete="off"></label>
+            <datalist id="ownerNames"></datalist><datalist id="ownerEmails"></datalist>
+          </div>
           <div class="progress-grid">
             <label>Ngày có ý tưởng<input name="idea_date" type="date"></label>
             <label>Bắt đầu viết<input name="start_date" type="date"></label>

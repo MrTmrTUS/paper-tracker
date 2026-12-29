@@ -499,6 +499,19 @@ def clean_progress(p) -> dict:
             revs.append(row)
     if revs:
         out["revisions"] = revs
+    owner_name = str(src.get("owner_name") or "").strip()[:200]
+    owner_email = str(src.get("owner_email") or "").strip().lower()[:200]
+    if owner_email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", owner_email):
+        raise ValidationError("Email người phụ trách không hợp lệ.")
+    if owner_name:
+        out["owner_name"] = owner_name
+    if owner_email:
+        out["owner_email"] = owner_email
+    rem_in = src.get("reminded") if isinstance(src.get("reminded"), dict) else {}
+    rem = {k: str(v) for k, v in list(rem_in.items())[-50:]
+           if re.fullmatch(r"(draft|submit|revision\d{1,2})\|\d{4}-\d{2}-\d{2}", str(k)) and DATE_RE.match(str(v))}
+    if rem:
+        out["reminded"] = rem
     return out
 
 
