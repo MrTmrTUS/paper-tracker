@@ -1003,6 +1003,12 @@
     $("#statusFilter").addEventListener("change", (e) => { state.status = e.target.value; renderRows(); });
 
     $("#btnJournal").addEventListener("click", () => openJournal(false));
+    $("#btnLucky").addEventListener("click", openLucky);
+    $("#btnLuckyBack").addEventListener("click", () => { showView("main"); reload().catch(() => {}); });
+    $("#luckyForm").addEventListener("submit", askLucky);
+    $("#luckyForm").addEventListener("change", (e) => { if (e.target.name === "article") pickLuckyArticle(); else renderLucky(); });
+    $("#btnLuckySave").addEventListener("click", saveLucky);
+    $("#btnLuckyCopy").addEventListener("click", () => copyText($("#luckyText").textContent));
     $("#btnLookup").addEventListener("click", () => openJournal(true));
     $("#journalForm").addEventListener("submit", runLookup);
     $("#jlBack").addEventListener("click", () => { showResults(); renderResults(); });
@@ -1038,6 +1044,7 @@
     $("#noAccessView").hidden = name !== "noaccess";
     $("#mainView").hidden = name !== "main";
     $("#adminView").hidden = name !== "admin";
+    $("#luckyView").hidden = name !== "lucky";
     document.body.classList.toggle("locked", name !== "main");
     const st = state.store;
     $("#userChip").hidden = !(st && st.kind === "cloud" && st.session && name !== "auth");
@@ -1196,6 +1203,102 @@
     state.goals = {};
     setAuthMode("signin");
     showView("auth");
+  }
+
+  /* ---------------- tab Ngày đẹp nộp bài ---------------- */
+  const L = window.PaperLucky;
+  let luckyResult = null;
+  function luckyInputs() {
+    const f = $("#luckyForm");
+    const who = L.person(f.elements.birth.value);
+    const from = f.elements.from.value, to = f.elements.to.value;
+    return { f, who, from, to, days: L.range(from, to, who) };
+  }
+  function renderLucky() {
+    const { who, from, to, days } = luckyInputs();
+    $("#luckyError").textContent = "";
+    $("#luckyWho").textContent = who ? `Tuổi ${who.tuoi} (âm lịch ${who.lunar.day}/${who.lunar.month}/${who.lunar.year}), mệnh ${who.menh}` : "";
+    $("#luckyTableTitle").textContent = days.length ? `Lịch ${fmtDate(from)} đến ${fmtDate(to)}` : "Lịch các ngày";
+    const tag = (cls, text) => el("span", { class: "tag " + cls, text });
+    $("#luckyRows").replaceChildren(...(days.length ? days.map((d) => el("tr", { class: d.xung ? "bad" : d.hoangdao && d.hop ? "good" : "" },
+      el("td", { text: `${d.thu}, ${fmtDate(d.date)}` }),
+      el("td", { text: d.lunar }),
+      el("td", { text: `${d.canchi} (${d.napam})` }),
+      el("td", {}, tag(d.hoangdao ? "hd" : "hk", `${d.sao} · ${d.hoangdao ? "hoàng đạo" : "hắc đạo"}`)),
+      el("td", {}, d.xung ? tag("xung", "xung tuổi") : d.hop ? tag("hop", d.hop) : who ? "" : "—"),
+      el("td", { class: "small", text: d.gio.join(", ") }))) : [el("tr", {}, el("td", { colspan: "6", class: "muted", text: "Chọn khoảng ngày (tối đa 62 ngày) để xem lịch." }))]));
+    if (to && from && L.range(from, to, null, 63).length > 62) $("#luckyError").textContent = "Khoảng ngày dài hơn 62 ngày, app chỉ xét 62 ngày đầu.";
+  }
+  function openLucky() {
+    const f = $("#luckyForm");
+    const sel = f.elements.article;
+    const keep = sel.value;
+    sel.replaceChildren(el("option", { value: "", text: "Không chọn bài" }),
+      ...state.articles.filter((a) => !["chap_nhan", "da_dang", "tu_choi"].includes(a.status)).map((a) => el("option", { value: String(a.id), text: a.title.slice(0, 80) })));
+    sel.value = keep;
+    if (f.elements.hour.options.length === 1) f.elements.hour.append(...L.CHI.map((c, i) => el("option", { value: c, text: `${c} (${String((i * 2 + 23) % 24).padStart(2, "0")}h–${String((i * 2 + 1) % 24).padStart(2, "0")}h)` })));
+    if (!f.elements.from.value) f.elements.from.value = S.todayISO();
+    if (!f.elements.to.value) f.elements.to.value = L.addDays(S.todayISO(), 30);
+    $("#luckyError").textContent = "";
+    showView("lucky");
+    renderLucky();
+  }
+  function pickLuckyArticle() {
+    const f = $("#luckyForm");
+    const a = state.articles.find((x) => String(x.id) === f.elements.article.value);
+    if (!a) return;
+    const first = (a.participants || [])[0];
+    if (first && !f.elements.author.value) f.elements.author.value = first.name;
+    const plan = (a.progress || {}).submit_plan;
+    if (plan && plan >= S.todayISO()) {
+      f.elements.from.value = S.todayISO() > L.addDays(plan, -14) ? S.todayISO() : L.addDays(plan, -14);
+      f.elements.to.value = plan;
+    }
+    renderLucky();
+  }
+  async function askLucky(e) {
+    e.preventDefault();
+    const { f, who, days } = luckyInputs();
+    $("#luckyError").textContent = "";
+    if (!who) return ($("#luckyError").textContent = "Nhập ngày sinh của tác giả đứng đầu.");
+    if (!days.length) return ($("#luckyError").textContent = "Chọn khoảng ngày hợp lệ (đến ngày không trước từ ngày).");
+    if (state.store.kind !== "cloud") return ($("#luckyError").textContent = "Hỏi Gemini cần bản dùng chung (Supabase). Bảng lịch bên dưới vẫn dùng được.");
+    const btn = $("#btnLuckyAsk");
+    btn.disabled = true; btn.textContent = "Đang hỏi Gemini…";
+    try {
+      const out = await state.store.askGemini({
+        birth_date: f.elements.birth.value, birth_hour: f.elements.hour.value, gender: f.elements.gender.value,
+        birth_lunar: `${who.lunar.day}/${who.lunar.month}/${who.lunar.year}`, tuoi: who.tuoi, menh: who.menh,
+        note: f.elements.note.value.trim().slice(0, 300),
+        days: days.map((d) => ({ date: d.date, thu: d.thu, lunar: d.lunar, canchi: d.canchi, napam: d.napam, sao: d.sao, hoangdao: d.hoangdao, xung: d.xung, hop: d.hop, gio: d.gio })),
+      });
+      const text = String(out.text || "").replace(/\*\*|^#+\s*/gm, "");
+      luckyResult = { text, author: f.elements.author.value.trim(), articleId: f.elements.article.value, at: S.todayISO() };
+      $("#luckyText").textContent = text;
+      $("#luckyModel").textContent = `Trả lời bởi ${out.model || "Gemini"}, ${fmtDate(S.todayISO())}. Chỉ để tham khảo.`;
+      $("#btnLuckySave").hidden = !luckyResult.articleId;
+      $("#luckyResultCard").hidden = false;
+    } catch (err) {
+      $("#luckyError").textContent = err.message || String(err);
+    } finally {
+      btn.disabled = false; btn.textContent = "Hỏi Gemini tư vấn";
+    }
+  }
+  async function saveLucky() {
+    if (!luckyResult) return;
+    const a = state.articles.find((x) => String(x.id) === luckyResult.articleId);
+    if (!a) return;
+    const head = `\n\n[Ngày đẹp nộp bài, Gemini tư vấn ${fmtDate(luckyResult.at)}${luckyResult.author ? ", tác giả " + luckyResult.author : ""}]\n`;
+    const room = 5000 - (a.info || "").length - head.length;
+    if (room < 200) return toast("Ghi chú của bài đã gần đầy, bấm Sao chép rồi dán vào chỗ khác.", true);
+    const body = luckyResult.text.length > room ? luckyResult.text.slice(0, room - 1) + "…" : luckyResult.text;
+    try {
+      await state.store.saveArticle({ ...a, info: ((a.info || "") + head + body).trim() }, a.id);
+      toast("Đã lưu lời tư vấn vào ghi chú bài.");
+      await reload();
+    } catch (err) {
+      $("#luckyError").textContent = err.message || String(err);
+    }
   }
 
   /* ---------------- tab Quản trị ---------------- */

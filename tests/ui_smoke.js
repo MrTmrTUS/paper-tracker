@@ -38,7 +38,7 @@ async function boot() {
     if (fake) return fake;
     return serverUrl ? fetch(new URL(u, w.location.href), o) : Promise.reject(new Error("không có máy chủ"));
   };
-  for (const f of ["store.js", "journals.js", "app.js"]) w.eval(fs.readFileSync(path.join(DOCS, f), "utf8"));
+  for (const f of ["store.js", "journals.js", "lucky.js", "app.js"]) w.eval(fs.readFileSync(path.join(DOCS, f), "utf8"));
   await tick(w, 300);
   return w;
 }
@@ -399,6 +399,20 @@ function submit(w, sel) {
     assert.strictEqual(arts.length, 2);
     assert.strictEqual(arts.find((a) => a.title === "Bài thử 1").status, "chap_nhan");
   }
+  // Tab Ngày đẹp ở bản một người: bảng lịch dùng được, hỏi Gemini cần bản dùng chung.
+  $(w, "#btnLucky").click();
+  assert(!$(w, "#luckyView").hidden, "mở tab Ngày đẹp");
+  const lf = $(w, "#luckyForm");
+  lf.elements.birth.value = "1990-01-20";
+  lf.elements.from.value = "2027-02-05";
+  lf.elements.to.value = "2027-02-07";
+  lf.elements.to.dispatchEvent(new w.Event("change", { bubbles: true }));
+  assert.match($(w, "#luckyWho").textContent, /Kỷ Tỵ/);
+  assert.match($(w, "#luckyRows").textContent, /1\/1.*Bính Thìn/s, "mùng 1 Tết 2027 là ngày Bính Thìn");
+  lf.dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.match($(w, "#luckyError").textContent, /cần bản dùng chung/);
+  $(w, "#btnLuckyBack").click();
   console.log(`UI smoke (${mode}): OK`);
   w.close();
 })().catch((e) => { console.error(e); process.exit(1); });

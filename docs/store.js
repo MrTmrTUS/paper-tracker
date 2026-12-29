@@ -1070,6 +1070,24 @@
       await this._rest("POST", "paper_reminders", { to_email: to, payload }, "return=minimal");
     }
     /* Gửi email qua hàm send-reminder trên Supabase (quản trị). messages: [{to, name, subject, text}] */
+    /* Tab Ngày đẹp: hỏi Gemini qua hàm ask-gemini trên Supabase (khóa Gemini nằm ở đó). */
+    async askGemini(payload) {
+      await this._ensureFresh();
+      let res;
+      try {
+        res = await fetch(`${this.url}/functions/v1/ask-gemini`, {
+          method: "POST",
+          headers: { apikey: this.key, Authorization: "Bearer " + this.session.access_token, "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch (e) {
+        throw new ValidationError("Không gọi được hàm ask-gemini. Kiểm tra đã cài hàm và ALLOWED_ORIGINS trên Supabase.");
+      }
+      const out = await res.json().catch(() => ({}));
+      if (res.status === 404) throw new ValidationError("Chưa cài hàm ask-gemini trên Supabase (xem README, mục Ngày đẹp nộp bài).");
+      if (!res.ok) throw new ValidationError(out.error || out.message || `Hỏi Gemini lỗi ${res.status}`);
+      return out; // { text, model }
+    }
     async sendEmails(messages) {
       await this._ensureFresh();
       let res;

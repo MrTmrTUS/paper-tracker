@@ -191,7 +191,7 @@ body.no-staff .person { grid-template-columns: 1.3fr 1fr 1.3fr 32px; }
 .member-add { display: grid; grid-template-columns: 1.4fr 1fr auto auto; gap: 8px; }
 @media (max-width: 560px) { .member-add { grid-template-columns: 1fr; } }
 .member-add select { width: auto; }
-body.locked .top-actions > .btn, body.locked .top-actions > label { display: none; }
+body.locked .top-actions > .btn, body.locked .top-actions > label, body.locked .top-actions > .menu { display: none; }
 .group-pass { display: grid; gap: 8px; max-width: 460px; }
 .group-pass p { margin: 0; }
 .group-pass .btn { justify-self: start; }
@@ -439,3 +439,22 @@ tbody tr:last-child td { border-bottom: none; }
 .title-cell { min-width: 220px; max-width: 320px; }
 .people-cell { max-width: 170px; }
 td, th { padding-left: 9px; padding-right: 9px; }
+
+/* tab Ngày đẹp */
+.lucky-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.lucky-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.lucky-form .span2 { grid-column: span 2; }
+.lucky-form .lucky-actions { align-self: end; }
+@media (max-width: 800px) { .lucky-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lucky-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lucky-result { border-top: 3px solid var(--brass); }
+.lucky-text { white-space: pre-wrap; line-height: 1.6; color: var(--text); }
+.lucky-table td { white-space: nowrap; }
+.lucky-table tr.good td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
+.lucky-table tr.bad { color: var(--muted); }
+.lucky-table .tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; border: 1px solid transparent; }
+.lucky-table .tag.hd { background: var(--ok-soft); color: var(--ok); border-color: #B7D5C3; }
+.lucky-table .tag.hk { background: #F1EEE7; color: #52606D; border-color: #DDD6C8; }
+.lucky-table .tag.xung { background: var(--bad-soft); color: var(--bad); border-color: #E7BDB9; }
+.lucky-table .tag.hop { background: var(--brass-soft); color: #7A4F1C; border-color: #E2C597; }
+.lucky-table tbody tr { cursor: default; }

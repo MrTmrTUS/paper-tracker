@@ -48,7 +48,7 @@ async function openPage(key = "test-anon-key", hash = "") {
     return fetch(url, o);
   };
   w.PAPER_CONFIG = { supabaseUrl: MOCK + "/", supabaseAnonKey: key };
-  for (const f of ["store.js", "journals.js", "app.js"]) w.eval(fs.readFileSync(path.join(DOCS, f), "utf8"));
+  for (const f of ["store.js", "journals.js", "lucky.js", "app.js"]) w.eval(fs.readFileSync(path.join(DOCS, f), "utf8"));
   await waitFor(() => !w.document.querySelectorAll(".auth, #mainView").length || [...w.document.querySelectorAll(".auth, #mainView")].some((e) => !e.hidden), "trang tải xong");
   await sleep(200);
   return w;
@@ -323,6 +323,41 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   mf2.elements.role.value = "boss";
   await submit(w, "#memberForm", () => w.document.querySelectorAll("#memberList tr").length === 4 && /đã gửi email mời/.test($(w, "#toast").textContent), "thêm boss d");
   assert(!(await dump()).emails.some((m) => m.to === "d@test.com"), "không có lời nhắn thì chỉ gửi email đăng nhập");
+
+  // 10c2. Tab Ngày đẹp: c (quản trị) hỏi Gemini cho bài 2, lưu lời tư vấn vào ghi chú bài.
+  $(w, "#btnBackToList").click();
+  await waitFor(() => shown(w, "#mainView"), "về danh sách");
+  $(w, "#btnLucky").click();
+  await waitFor(() => shown(w, "#luckyView"), "tab Ngày đẹp");
+  const lf = $(w, "#luckyForm");
+  lf.elements.article.value = String(art2.id);
+  lf.elements.article.dispatchEvent(new w.Event("change", { bubbles: true }));
+  assert.strictEqual(lf.elements.author.value, "Bạn C", "tự điền tác giả đứng đầu");
+  lf.elements.birth.value = "1996-05-10";
+  lf.elements.hour.value = "Ngọ";
+  lf.elements.gender.value = "nu";
+  lf.elements.from.value = "2026-12-29";
+  lf.elements.to.value = "2027-01-05";
+  lf.elements.to.dispatchEvent(new w.Event("change", { bubbles: true }));
+  assert.match($(w, "#luckyWho").textContent, /Bính Tý.*Giản Hạ Thủy/);
+  assert.strictEqual(w.document.querySelectorAll("#luckyRows tr").length, 8);
+  assert.match($(w, "#luckyRows").textContent, /Nhâm Ngọ.*xung tuổi/s);
+  await submit(w, "#luckyForm", () => !$(w, "#luckyResultCard").hidden, "Gemini trả lời");
+  assert(!$(w, "#luckyText").textContent.includes("**"), "bỏ ký hiệu markdown");
+  assert.match($(w, "#luckyText").textContent, /2026-12-29/);
+  const ask = (await dump()).gemini.at(-1);
+  assert.strictEqual(ask.birth_date, "1996-05-10");
+  assert.strictEqual(ask.days.length, 8);
+  assert(!JSON.stringify(ask).includes("Bạn C") && !JSON.stringify(ask).includes("Bài riêng"), "không gửi tên tác giả, tên bài");
+  $(w, "#btnLuckySave").click();
+  await waitFor(() => /Đã lưu lời tư vấn/.test($(w, "#toast").textContent), "lưu vào ghi chú");
+  $(w, "#btnLuckyBack").click();
+  await waitFor(() => shown(w, "#mainView"), "về danh sách");
+  w.document.querySelector('[data-view="all"]').click();
+  await sleep(200);
+  [...w.document.querySelectorAll("#rows tr")].find((r) => r.textContent.includes("Bài riêng của C")).click();
+  assert.match($(w, "#articleForm").elements.info.value, /\[Ngày đẹp nộp bài, Gemini tư vấn .*tác giả Bạn C\]/);
+  $(w, "#articleDialog").close();
   w.close();
 
   // 10d. b (thành viên) chỉ thấy bài được giao, không thêm bài được.
@@ -335,6 +370,7 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   assert.strictEqual(rows(w), 1, "b chỉ thấy 1 bài");
   assert(!/Bài riêng của C/.test($(w, "#rows").textContent), "b không thấy bài của c");
   assert(w.document.body.classList.contains("member-only"), "ẩn nút thêm bài với thành viên");
+  assert($(w, "#btnLucky").classList.contains("manager-only"), "thành viên không có tab Ngày đẹp");
   assert.match($(w, "#storageNote").textContent, /chỉ hiện bài được giao/);
   w.close();
 

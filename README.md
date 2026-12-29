@@ -111,6 +111,23 @@ Email gửi qua **Brevo** (miễn phí 300 email/ngày, chỉ cần xác minh đ
 
 Nếu email vào mục Spam: nhờ người nhận đánh dấu “Không phải thư rác”, hoặc xác thực tên miền người gửi trong Brevo (**Senders, Domains → Domains**).
 
+### Ngày đẹp nộp bài (Gemini tư vấn)
+
+Nút **Ngày đẹp** trên thanh trên (chỉ Quản trị và Boss) mở một tab riêng. Nhập ngày sinh, giờ sinh (nếu biết), giới tính của **tác giả đứng đầu** và khoảng ngày muốn nộp (tối đa 62 ngày). Chọn bài thì app tự điền tên người tham gia đầu tiên và lấy khoảng 2 tuần trước ngày dự kiến nộp.
+
+App tự tính sẵn cho từng ngày: âm lịch (múi giờ Việt Nam, có tháng nhuận), ngày can chi và nạp âm, sao hoàng đạo / hắc đạo, ngày xung hoặc hợp tuổi, giờ hoàng đạo. Bảng này dùng được ngay cả khi chưa kết nối Gemini. Bấm **Hỏi Gemini tư vấn** để AI chọn 3 ngày nên nộp, ngày nên tránh và giờ tốt; **Lưu vào ghi chú bài** để giữ lại. Đây chỉ là tham khảo theo phong tục.
+
+Gửi cho Google: ngày sinh, giờ sinh, giới tính và bảng ngày. **Không** gửi tên tác giả, tên bài, tạp chí; app không lưu ngày sinh lên Supabase. Lưu ý: với khóa Gemini miễn phí, Google có thể dùng dữ liệu gửi lên để cải thiện sản phẩm; muốn tránh thì bật trả phí (billing) cho dự án trong Google AI Studio.
+
+#### Kết nối Gemini (làm một lần, khoảng 10 phút)
+
+1. **Lấy khóa:** vào [Google AI Studio](https://aistudio.google.com/apikey), đăng nhập Google, bấm **Create API key**, chép khóa. Khóa này giữ riêng, không dán vào code hay gửi cho ai.
+2. **Cài hàm:** Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor**, đặt tên đúng `ask-gemini`, xóa code mẫu, dán toàn bộ tệp [`supabase/functions/ask-gemini/index.ts`](supabase/functions/ask-gemini/index.ts), bấm **Deploy**.
+3. **Secrets:** Edge Functions → **Secrets**, thêm `GEMINI_API_KEY` = khóa ở bước 1. `ALLOWED_ORIGINS` = `https://mrtmrtus.github.io` (nếu đã đặt cho hàm gửi mail thì thôi). Tùy chọn `GEMINI_MODEL` để đổi mô hình (mặc định `gemini-3.8-flash`).
+4. Mở app, tab **Ngày đẹp**, thử hỏi. Nếu báo lỗi 404 là chưa cài hàm hoặc sai tên; báo thiếu `GEMINI_API_KEY` là chưa thêm Secret; lỗi 429 là hết lượt miễn phí, chờ một lúc.
+
+Khóa Gemini chỉ nằm ở Secrets trên Supabase; hàm chỉ trả lời người đăng nhập có quyền Quản trị hoặc Boss, và tự viết câu hỏi từ các ô đã kiểm tra nên không dùng được để hỏi AI việc khác.
+
 ### Tài chính: chỉ quản trị xem
 
 Phí nộp / phí đăng, thưởng mục tiêu và thuế lưu riêng trong bảng `paper_finance` (Quản trị và Boss đọc được); chi trả cho từng người tham gia lưu trong `paper_staffpay` (chỉ Quản trị). **Nhận ròng** (= thưởng − phí đăng − chi nhân sự − thuế) cần chi nhân sự nên Boss không thấy. Thành viên thường không thấy các ô, cột và thẻ số liệu về tiền, kể cả khi biết mật khẩu nhóm. Thành viên sửa bài cũng không làm mất số tiền quản trị đã nhập.
@@ -192,15 +209,18 @@ docs/             Giao diện web (GitHub Pages phục vụ thư mục này)
   config.js       Điền Supabase để dùng chung (để trống = lưu trong trình duyệt)
   store.js        Lớp dữ liệu: tự chọn SQLite (app.py) → Supabase (nếu có config) → trình duyệt
   app.js          Giao diện
+  lucky.js        Lịch âm, can chi, hoàng đạo cho tab Ngày đẹp
 supabase/
   setup.sql       Bảng (paper_vault, paper_articles, paper_finance, paper_staffpay, paper_goals, paper_reminders, members), phân quyền (RLS), quản trị đầu tiên
   functions/send-reminder/index.ts   Hàm gửi email nhắc việc (Edge Function, qua Brevo)
+  functions/ask-gemini/index.ts      Hàm hỏi Gemini tư vấn ngày đẹp (Edge Function)
 tests/
   test_app.py         Kiểm tra máy chủ:  py -m unittest discover -s tests
   ui_smoke.js         Kiểm tra giao diện bằng jsdom:  npm i jsdom && node tests/ui_smoke.js
   mock_supabase.py    Supabase giả để kiểm tra bản dùng chung
   ui_cloud_smoke.js   npm i jsdom fake-indexeddb; py tests/mock_supabase.py 54321; node tests/ui_cloud_smoke.js
   test_send_reminder.mjs  node --experimental-strip-types tests/test_send_reminder.mjs
+  test_ask_gemini.mjs     node --experimental-strip-types tests/test_ask_gemini.mjs
 ```
 
 Dữ liệu trong SQLite và Supabase có cùng các trường (trên Supabase các trường nằm trong cột `payload` đã mã hóa). SQLite: bảng `articles` (mỗi bài), `participants` (người tham gia của từng bài), `goals` (mục tiêu theo tháng), `meta` (phiên bản lược đồ). Bài đã có sẵn cột `journal_name` và `journal_url` để bản 2 tra trang tạp chí và tìm template.

@@ -26,6 +26,7 @@ finance = {}
 staffpay = {}
 reminders = {}
 emails_sent = []
+gemini_asks = []
 rem_ids = itertools.count(1)
 otp_sent = set()
 ids = itertools.count(1)
@@ -69,7 +70,7 @@ class H(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/__dump":
             return self.send(200, {"articles": list(articles.values()), "goals": list(goals.values()), "vault": vault.get(1),
-                                   "finance": list(finance.values()), "staffpay": list(staffpay.values()), "reminders": list(reminders.values()), "emails": emails_sent})
+                                   "finance": list(finance.values()), "staffpay": list(staffpay.values()), "reminders": list(reminders.values()), "emails": emails_sent, "gemini": gemini_asks})
         if u.path == "/__magic":  # giả lập bấm link trong email mời
             if q["email"] not in otp_sent:
                 return self.send(404, {})
@@ -93,6 +94,15 @@ class H(BaseHTTPRequestHandler):
             for m in msgs:
                 emails_sent.append(dict(m, to=m["to"].lower(), reply_to=me))
             return self.send(200, {"sent": len(msgs), "results": [{"to": m["to"], "ok": True, "error": ""} for m in msgs]})
+        if u.path == "/functions/v1/ask-gemini":  # giả lập hàm hỏi Gemini (logic thật: supabase/functions/ask-gemini)
+            me = self.who()
+            if not me or members.get(me, {}).get("role") not in ("admin", "boss"):
+                return self.send(403, {"error": "Chỉ quản trị và Boss dùng được tính năng này."})
+            b = self.body()
+            gemini_asks.append(b)
+            best = [d for d in b.get("days", []) if d.get("hoangdao") and not d.get("xung")][:3]
+            text = "**1. Ngày nên chọn:**\n" + "\n".join(f"- {d['date']} ({d['canchi']})" for d in best) + f"\nTuổi {b.get('tuoi')}. Chỉ để tham khảo."
+            return self.send(200, {"text": text, "model": "gemini-gia-lap"})
         if u.path.startswith("/rest/v1/"):
             return self.rest(method, u.path[9:], q)
         return self.send(404, {"message": "not found"})
