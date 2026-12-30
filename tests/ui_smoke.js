@@ -113,7 +113,7 @@ function submit(w, sel) {
   submit(w, "#articleForm");
   await tick(w, 200);
   assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
-  assert.match(doc.querySelector("#rows tr td:nth-child(11)").textContent, /2\.000\.000/, "cột Chi nhân sự gồm chi người viết");
+  assert.match(doc.querySelector("#rows tr td:nth-child(11)").textContent, /^2$/, "cột Chi nhân sự gồm chi người viết (triệu đồng)");
   assert.match($(w, "#staffRows").textContent, /Người Viết.*Phụ trách viết.*2\.000\.000/s);
   doc.querySelector("#rows tr").click();
   $(w, "#articleForm").elements.writer_pay.value = "";
@@ -173,7 +173,9 @@ function submit(w, sel) {
   await tick(w, 200);
   assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
   assert.match($(w, "#sNet").textContent, /^800\.000/);
-  assert.match(doc.querySelector("#rows tr").textContent, /800\.000 đ/);
+  const netCell = [...doc.querySelector("#rows tr").querySelectorAll("td.num")].pop();
+  assert.strictEqual(netCell.textContent, "0,8", "nhận ròng theo triệu đồng");
+  assert.match(netCell.title, /800\.000 đ/, "rê chuột thấy đủ số");
   doc.querySelector("#rows tr").click();
   assert.strictEqual(ff.elements.submission_fee.value, "2*600000", "giữ công thức khi mở lại");
   assert.strictEqual(doc.querySelector('#peopleRows [name="p_pay"]').value, "500.000+200000");
@@ -190,7 +192,9 @@ function submit(w, sel) {
   staffRows()[0].click();
   assert(!det.hidden && /Bài thử 1.*700\.000 đ/s.test(det.textContent));
   assert.strictEqual(det.querySelector("td.num").title, "Công thức: 500.000+200000");
-  assert.match(doc.querySelector("#rows tr").textContent, /700\.000 đ/, "cột chi nhân sự trong danh sách");
+  const staffCell = [...doc.querySelector("#rows tr").querySelectorAll("td.num")].slice(-2)[0];
+  assert.strictEqual(staffCell.textContent, "0,7", "cột chi nhân sự trong danh sách");
+  assert.match(staffCell.title, /700\.000 đ/);
   $(w, "#btnStaffCsv").click();
   assert(w.__downloads.some((n) => n.startsWith("chi-nhan-su-")));
 

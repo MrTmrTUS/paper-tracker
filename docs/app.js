@@ -34,6 +34,9 @@
   }
   const fmtMoney = (n) => (n ? money.format(n) + " đ" : "0 đ");
   const fmtSigned = (n) => (n < 0 ? "−" + fmtMoney(-n) : fmtMoney(n));
+  /* Bảng theo dõi: tiền tính bằng triệu đồng (150.000.000 đ -> 150; 18.720.000 đ -> 18,72). */
+  const mil = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 });
+  const fmtMil = (n) => (n < 0 ? "−" + mil.format(-n / 1e6) : mil.format(n / 1e6));
   /* Quyền ở chế độ dùng chung: admin thấy hết; boss thấy phí, thưởng, thuế nhưng không thấy chi nhân sự
      và nhận ròng; thành viên không thấy tiền. Cá nhân và trên máy thì luôn thấy. */
   const myRole = () => {
@@ -45,6 +48,7 @@
   const canSeeStaff = () => myRole() === "admin";
   const ROLE_LABEL = { admin: "quản trị", boss: "boss", member: "thành viên" };
   const fmtDate = (d) => (d ? d.split("-").reverse().join("/") : "");
+  const fmtShortDate = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}` : "");
   const monthLabel = (m) => `${Number(m.slice(5))}/${m.slice(0, 4)}`;
   function shiftMonth(m, delta) {
     let y = Number(m.slice(0, 4));
@@ -704,21 +708,21 @@
             const r = S.rankShown(a);
             return el("td", {}, r ? el("span", { class: `rank r-${r}${a.journal_rank ? "" : " guess"}`, text: S.RANK_LABEL[r], title: a.journal_rank ? "Hạng báo" : "Đoán từ loại sản phẩm; chọn hạng trong bài để chắc chắn" }) : el("span", { class: "muted small", text: "—" }));
           })(),
-          el("td", {}, el("span", { class: `pill s-${a.status}`, text: STATUS_LABEL[a.status] || a.status }), (() => {
+          el("td", { class: "col-status" }, el("span", { class: `pill s-${a.status}`, text: STATUS_LABEL[a.status] || a.status }), (() => {
             const d = nextDeadline(a);
             if (!d) return null;
             const n = S.daysBetween(S.todayISO(), d.date);
             return el("span", { class: "next-due" + (n < 0 ? " over" : ""), text: `${d.label}: ${fmtDate(d.date)} (${relDays(n).toLowerCase()})` });
           })()),
-          el("td", { text: fmtDate(a.start_date) }),
-          el("td", { text: fmtDate(a.submit_date) }),
-          el("td", { class: "people-cell", text: people, title: a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "")).join("\n") }),
+          el("td", { class: "col-date", text: fmtShortDate(a.start_date), title: fmtDate(a.start_date) }),
+          el("td", { class: "col-date", text: fmtShortDate(a.submit_date), title: fmtDate(a.submit_date) }),
+          el("td", { class: "people-cell col-people", text: people, title: a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "")).join("\n") }),
           el("td", { class: "col-abstract" }, a.abstract ? el("div", { class: "clamp", text: a.abstract, title: a.abstract }) : el("span", { class: "muted small", text: "—" })),
           el("td", { class: "col-info" }, a.info ? el("div", { class: "clamp", text: a.info, title: a.info }) : el("span", { class: "muted small", text: "—" })),
-          el("td", { class: "num fin", text: a.submission_fee ? fmtMoney(a.submission_fee) : "" }),
-          el("td", { class: "num fin", text: a.bonus_amount ? fmtMoney(a.bonus_amount) : "" }),
-          el("td", { class: "num fin staff-fin", text: canSeeStaff() && S.personnelCost(a) ? fmtMoney(S.personnelCost(a)) : "", title: canSeeStaff() ? [...(a.writer_pay ? [`Người viết${(a.progress || {}).owner_name ? " (" + a.progress.owner_name + ")" : ""}: ${fmtMoney(a.writer_pay)}`] : []), ...a.participants.filter((p) => p.pay).map((p) => `${p.name}: ${fmtMoney(p.pay)}`)].join("\n") : "" }),
-          el("td", { class: "num fin staff-fin" + (S.netAmount(a) < 0 ? " neg" : ""), text: canSeeStaff() && (a.bonus_amount || a.submission_fee || a.tax_amount || S.personnelCost(a)) ? fmtSigned(S.netAmount(a)) : "", title: canSeeStaff() ? `Chi nhân sự ${fmtMoney(S.personnelCost(a))}, thuế ${fmtMoney(a.tax_amount || 0)}` : "" }))
+          el("td", { class: "num fin", text: a.submission_fee ? fmtMil(a.submission_fee) : "", title: a.submission_fee ? fmtMoney(a.submission_fee) : "" }),
+          el("td", { class: "num fin", text: a.bonus_amount ? fmtMil(a.bonus_amount) : "", title: a.bonus_amount ? fmtMoney(a.bonus_amount) : "" }),
+          el("td", { class: "num fin staff-fin", text: canSeeStaff() && S.personnelCost(a) ? fmtMil(S.personnelCost(a)) : "", title: canSeeStaff() ? [`Tổng ${fmtMoney(S.personnelCost(a))}`, ...(a.writer_pay ? [`Người viết${(a.progress || {}).owner_name ? " (" + a.progress.owner_name + ")" : ""}: ${fmtMoney(a.writer_pay)}`] : []), ...a.participants.filter((p) => p.pay).map((p) => `${p.name}: ${fmtMoney(p.pay)}`)].join("\n") : "" }),
+          el("td", { class: "num fin staff-fin" + (S.netAmount(a) < 0 ? " neg" : ""), text: canSeeStaff() && (a.bonus_amount || a.submission_fee || a.tax_amount || S.personnelCost(a)) ? fmtMil(S.netAmount(a)) : "", title: canSeeStaff() ? `Nhận ròng ${fmtSigned(S.netAmount(a))}: chi nhân sự ${fmtMoney(S.personnelCost(a))}, thuế ${fmtMoney(a.tax_amount || 0)}` : "" }))
       );
     }
     const empty = $("#empty");

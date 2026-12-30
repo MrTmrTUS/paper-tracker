@@ -588,3 +588,13 @@ td, th { padding-left: 9px; padding-right: 9px; }
 /* Slogan dưới tên thương hiệu trên thanh đầu trang */
 .tagline { margin: 2px 0 0; font-family: var(--serif); font-style: italic; font-size: 14px; letter-spacing: .01em; color: #E9DCC3; }
 .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Bảng theo dõi gọn: tên bài rộng, cột phụ hẹp, tiền theo triệu đồng */
+.track-table .title-cell { min-width: 340px; max-width: none; width: 30%; }
+.track-table .col-status { width: 1%; min-width: 0; max-width: 150px; white-space: normal; }
+.track-table .col-status .pill { white-space: nowrap; font-size: 11.5px; padding: 2px 8px; }
+.track-table .col-status .next-due { display: block; font-size: 11px; line-height: 1.3; margin-top: 4px; white-space: normal; }
+.track-table .col-date { width: 1%; white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums; padding-left: 6px; padding-right: 6px; }
+.track-table .col-people { max-width: 140px; min-width: 90px; white-space: normal; font-size: 12.5px; line-height: 1.35; overflow: visible; text-overflow: clip; }
+.track-table th.num small { display: block; font-size: 10px; font-weight: 500; color: var(--muted); }
+.track-table td.num { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
