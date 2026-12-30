@@ -227,6 +227,27 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   assert.strictEqual(d7.reminders.length, 1);
   assert(d7.reminders[0].payload.startsWith("v1.") && !JSON.stringify(d7.reminders).includes("nộp bản sửa"), "lời nhắc trong app được mã hóa");
 
+  // 7c. Cửa sổ Soạn email nhắc: chọn người phụ trách, soạn một lần, mỗi người một email riêng.
+  $(w, "#btnCompose").click();
+  await waitFor(() => $(w, "#composeDialog").open, "mở cửa sổ soạn email");
+  const crow = [...w.document.querySelectorAll("#composeList li")].find((li) => li.textContent.includes("b@test.com"));
+  assert(crow, "có b trong danh sách người phụ trách");
+  assert(crow.querySelector("input").checked, "tự chọn người có hạn trong 7 ngày");
+  assert.match(crow.textContent, /Bài chung bí mật \(phụ trách\).*Nộp bản sửa vòng 1/s);
+  const cf = $(w, "#composeForm");
+  cf.elements.subject.value = "Nhắc {ten} cập nhật bài";
+  cf.elements.body.value = "Chào {ten},\n{bai}\nVào app: {link}";
+  cf.elements.body.dispatchEvent(new w.Event("input", { bubbles: true }));
+  assert.match($(w, "#composePreview").textContent, /Tiêu đề: Nhắc Bạn B cập nhật bài\s+Chào Bạn B,\n- Bài chung bí mật: Nộp bản sửa vòng 1/);
+  cf.elements.inapp.checked = false;
+  await submit(w, "#composeForm", () => /Đã gửi 1 email nhắc/.test($(w, "#toast").textContent), "gửi email soạn sẵn");
+  const dc = await dump();
+  const sentC = dc.emails.find((m) => m.subject === "Nhắc Bạn B cập nhật bài");
+  assert(sentC && sentC.to === "b@test.com" && /^Chào Bạn B,\n- Bài chung bí mật: Nộp bản sửa vòng 1 .*\nVào app: https:\/\/namu\.github\.io\/paper-tracker\/$/s.test(sentC.text), JSON.stringify(sentC));
+  assert.strictEqual(dc.reminders.length, 1, "bỏ tích thì không thêm lời nhắc trong app");
+  assert.match($(w, "#composeResults").textContent, /Đã gửi: Bạn B · b@test\.com/);
+  $(w, "#composeDialog").close();
+
   // 8. Quản trị đổi mật khẩu nhóm (trong tab Quản trị).
   $(w, "#btnMembers").click();
   await waitFor(() => shown(w, "#adminView"), "tab Quản trị");

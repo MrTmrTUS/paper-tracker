@@ -95,6 +95,8 @@ Mỗi bài có ô **Người phụ trách viết** (tên, email). Khung **Việc
 
 App ghi lại ngày nhắc của từng hạn để không nhắc trùng. Người nhận email / lời nhắc trong app phải là thành viên nhóm.
 
+**Soạn email nhắc nhiều người:** nút **Soạn email nhắc** ở thẻ Việc sắp tới (Quản trị và Boss) mở một cửa sổ liệt kê người phụ trách các bài chưa xong, kèm hạn gần nhất. Người có việc quá hạn hoặc đến hạn trong 7 ngày được tích sẵn. Soạn tiêu đề và nội dung một lần, dùng `{ten}`, `{bai}`, `{link}` để app tự chèn tên, danh sách bài và link cho từng người; mỗi người nhận một email riêng. Bỏ tích **Chỉ người phụ trách** để thêm người tham gia có email. Chỉ gửi được tới người đã là thành viên nhóm.
+
 #### Gửi email nhắc việc (cài một lần, khoảng 15 phút)
 
 Email gửi qua **Brevo** (miễn phí 300 email/ngày, chỉ cần xác minh địa chỉ người gửi, không cần tên miền riêng) bằng một hàm nhỏ chạy trên Supabase. Hàm chỉ cho **quản trị** gọi và chỉ gửi tới **email thành viên trong nhóm**, nên không bị dùng để gửi thư rác.

@@ -410,6 +410,13 @@ function submit(w, sel) {
     assert.strictEqual(arts.length, 2);
     assert.strictEqual(arts.find((a) => a.title === "Bài thử 1").status, "chap_nhan");
   }
+  // Soạn email nhắc ở bản một người: mở cửa sổ, chưa có email người phụ trách thì báo cách thêm.
+  $(w, "#btnCompose").click();
+  assert($(w, "#composeDialog").open, "mở cửa sổ soạn email");
+  assert.match($(w, "#composeList").textContent, /Ghi email ở mục Tiến độ/);
+  assert($(w, "#composeSend").disabled, "chưa chọn ai thì không gửi");
+  $(w, "#composeDialog").close();
+
   // Tab Ngày đẹp ở bản một người: bảng lịch dùng được, hỏi Gemini cần bản dùng chung.
   $(w, "#btnLucky").click();
   assert(!$(w, "#luckyView").hidden, "mở tab Ngày đẹp");

@@ -1008,6 +1008,12 @@
 
     $("#btnJournal").addEventListener("click", () => openJournal(false));
     $("#btnLucky").addEventListener("click", openLucky);
+    $("#btnCompose").addEventListener("click", openCompose);
+    $("#composeForm").addEventListener("submit", sendCompose);
+    $("#composeForm").addEventListener("input", (e) => { if (e.target.name === "subject" || e.target.name === "body") updateCompose(); });
+    $("#composeOwnersOnly").addEventListener("change", renderCompose);
+    $("#composeAll").addEventListener("click", () => { const cloud = state.store.kind === "cloud"; composeState.people.forEach((p) => { if (!cloud || p.member) composeState.picked.add(p.email); }); renderCompose(); });
+    $("#composeNone").addEventListener("click", () => { composeState.picked.clear(); renderCompose(); });
     $("#btnLuckyBack").addEventListener("click", () => { showView("main"); reload().catch(() => {}); });
     $("#luckyForm").addEventListener("submit", askLucky);
     $("#luckyForm").addEventListener("change", (e) => { if (e.target.name === "article") pickLuckyArticle(); else renderLucky(); });
@@ -1207,6 +1213,143 @@
     state.goals = {};
     setAuthMode("signin");
     showView("auth");
+  }
+
+  /* ---------------- soạn email nhắc việc (nhiều người) ---------------- */
+  const CLOSED = new Set(["da_dang", "tu_choi"]);
+  const COMPOSE_KEY = "paper-tracker-compose";
+  const DEFAULT_SUBJECT = "Nhắc việc: cập nhật tiến độ bài báo";
+  const DEFAULT_BODY = "Chào {ten},\n\nMình nhắc bạn cập nhật tiến độ các bài đang phụ trách:\n{bai}\n\nBạn cập nhật trên app giúp mình, hoặc báo nếu cần lùi hạn nhé: {link}\n\nCảm ơn bạn!";
+  /* Người nhận: người phụ trách (và người tham gia có email) của các bài chưa đăng / chưa bị từ chối. */
+  function composePeople(ownersOnly) {
+    const by = new Map();
+    const memberName = (e) => ((state.members || []).find((m) => m.email === e) || {}).name || "";
+    const add = (email, name, a, role) => {
+      const e = String(email || "").trim().toLowerCase();
+      if (!e) return;
+      const p = by.get(e) || { email: e, name: name || memberName(e), items: [] };
+      if (!p.name && name) p.name = name;
+      if (!p.items.some((x) => x.a.id === a.id)) {
+        const d = nextDeadline(a);
+        p.items.push({ a, role, d, days: d ? S.daysBetween(S.todayISO(), d.date) : null });
+      }
+      by.set(e, p);
+    };
+    for (const a of state.articles) {
+      if (CLOSED.has(a.status)) continue;
+      const prog = a.progress || {};
+      if (prog.owner_email) add(prog.owner_email, prog.owner_name, a, "phụ trách");
+      if (!ownersOnly) for (const p of a.participants || []) if (p.email) add(p.email, p.name, a, p.role || "tham gia");
+    }
+    for (const p of by.values()) {
+      p.items.sort((x, y) => (x.d ? x.d.date : "9999").localeCompare(y.d ? y.d.date : "9999"));
+      p.soonest = p.items.find((x) => x.d) || null;
+      p.member = isGroupMember(p.email);
+    }
+    return [...by.values()].sort((x, y) => (x.soonest ? x.soonest.d.date : "9999").localeCompare(y.soonest ? y.soonest.d.date : "9999") || x.email.localeCompare(y.email));
+  }
+  const relShort = (n) => (n < 0 ? `quá hạn ${-n} ngày` : n === 0 ? "hôm nay" : `còn ${n} ngày`);
+  function composeText(tpl, p) {
+    const list = p.items.map((x) => `- ${x.a.title}` + (x.d ? `: ${x.d.label} ${fmtDate(x.d.date)} (${relShort(x.days)})` : ": chưa có hạn")).join("\n");
+    return String(tpl).replace(/\{ten\}/g, p.name || "bạn").replace(/\{bai\}/g, list).replace(/\{link\}/g, appUrl());
+  }
+  let composeState = { people: [], picked: new Set() };
+  function renderCompose() {
+    const f = $("#composeForm");
+    const cloud = state.store && state.store.kind === "cloud";
+    composeState.people = composePeople($("#composeOwnersOnly").checked);
+    const list = $("#composeList");
+    if (!composeState.people.length) {
+      list.replaceChildren(el("li", { class: "muted small", text: "Chưa có bài nào chưa xong có email người phụ trách. Ghi email ở mục Tiến độ của từng bài (hoặc ở Người tham gia) để nhắc." }));
+    } else {
+      list.replaceChildren(...composeState.people.map((p) => {
+        const can = !cloud || p.member;
+        if (!can) composeState.picked.delete(p.email);
+        const cb = el("input", { type: "checkbox", disabled: can ? null : true, "aria-label": "Chọn " + p.email });
+        cb.checked = composeState.picked.has(p.email);
+        cb.addEventListener("change", () => { if (cb.checked) composeState.picked.add(p.email); else composeState.picked.delete(p.email); updateCompose(); });
+        return el("li", { class: can ? "" : "off" }, el("label", {}, cb,
+          el("span", { class: "c-who" }, el("strong", { text: p.name || p.email }), p.name ? ` · ${p.email}` : "", can ? "" : " · chưa là thành viên nhóm, thêm ở tab Quản trị để gửi"),
+          el("span", { class: "c-arts" }, ...p.items.slice(0, 4).flatMap((x, i) => [i ? el("br") : null,
+            `${x.a.title.slice(0, 60)}${x.a.title.length > 60 ? "…" : ""} (${x.role})`,
+            x.d ? el("span", { class: x.days < 0 ? "over" : x.days <= 7 ? "soon" : "" }, ` · ${x.d.label} ${fmtDate(x.d.date)}, ${relShort(x.days)}`) : " · chưa có hạn"]),
+            p.items.length > 4 ? el("span", {}, el("br"), `và ${p.items.length - 4} bài nữa`) : null)));
+      }));
+    }
+    $("#composeInAppWrap").hidden = !cloud;
+    $("#composeNote").textContent = cloud ? "" : "Gửi email cần bản dùng chung; ở đây nút gửi sẽ mở hộp thư trên máy cho từng người.";
+    updateCompose();
+  }
+  function updateCompose() {
+    const f = $("#composeForm");
+    const picked = composeState.people.filter((p) => composeState.picked.has(p.email));
+    $("#composeCount").textContent = `Người nhận (${picked.length}/${composeState.people.length})`;
+    const cloud = state.store && state.store.kind === "cloud";
+    $("#composeSend").textContent = picked.length ? `${cloud ? "Gửi email" : "Mở hộp thư"} (${picked.length} người)` : (cloud ? "Gửi email" : "Mở hộp thư");
+    $("#composeSend").disabled = !picked.length;
+    const first = picked[0] || composeState.people[0];
+    $("#composePreviewTitle").textContent = first ? `Xem trước: email gửi ${first.name || first.email}` : "Xem trước";
+    $("#composePreview").textContent = first ? `Tiêu đề: ${composeText(f.elements.subject.value, first).replace(/[\r\n]+/g, " ")}\n\n${composeText(f.elements.body.value, first)}` : "";
+    try { localStorage.setItem(COMPOSE_KEY, JSON.stringify({ subject: f.elements.subject.value, body: f.elements.body.value })); } catch (e) { /* bỏ qua */ }
+  }
+  function openCompose() {
+    const f = $("#composeForm");
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(COMPOSE_KEY) || "{}"); } catch (e) { saved = {}; }
+    f.elements.subject.value = saved.subject || DEFAULT_SUBJECT;
+    f.elements.body.value = saved.body || DEFAULT_BODY;
+    composeState.picked = new Set();
+    $("#composeError").textContent = "";
+    $("#composeResults").hidden = true;
+    $("#composeResults").replaceChildren();
+    renderCompose();
+    // Mặc định chọn sẵn người có việc quá hạn hoặc đến hạn trong 7 ngày.
+    const cloud = state.store && state.store.kind === "cloud";
+    for (const p of composeState.people) if (p.soonest && p.soonest.days <= 7 && (!cloud || p.member)) composeState.picked.add(p.email);
+    renderCompose();
+    $("#composeDialog").showModal();
+  }
+  async function sendCompose(e) {
+    e.preventDefault();
+    const f = $("#composeForm");
+    const picked = composeState.people.filter((p) => composeState.picked.has(p.email));
+    $("#composeError").textContent = "";
+    if (!picked.length) return ($("#composeError").textContent = "Chọn ít nhất một người.");
+    if (!f.elements.subject.value.trim() || !f.elements.body.value.trim()) return ($("#composeError").textContent = "Cần tiêu đề và nội dung.");
+    const msgs = picked.map((p) => ({ p, to: p.email, name: p.name, subject: composeText(f.elements.subject.value, p).replace(/[\r\n]+/g, " ").trim().slice(0, 200), text: composeText(f.elements.body.value, p).slice(0, 4000) }));
+    if (state.store.kind !== "cloud") {
+      for (const m of msgs) openMail(m.to, m.subject, m.text);
+      return toast(`Đã mở hộp thư cho ${msgs.length} người.`);
+    }
+    if (!confirm(`Gửi ${msgs.length} email nhắc tới: ${msgs.map((m) => m.to).join(", ")}?`)) return;
+    const btn = $("#composeSend");
+    btn.disabled = true;
+    const results = [];
+    try {
+      for (let i = 0; i < msgs.length; i += 20) {
+        const chunk = msgs.slice(i, i + 20);
+        try {
+          const r = await state.store.sendEmails(chunk.map(({ to, name, subject, text }) => ({ to, name, subject, text })));
+          r.results.forEach((res, j) => results.push({ m: chunk[j], ok: res.ok, error: res.error }));
+        } catch (err) {
+          chunk.forEach((m) => results.push({ m, ok: false, error: err.message || String(err) }));
+        }
+      }
+      if (f.elements.inapp.checked) {
+        for (const r of results.filter((x) => x.ok)) {
+          const it = r.m.p.soonest || r.m.p.items[0];
+          await state.store.sendReminder(r.m.to, { article_id: it.a.id, title: r.m.p.items.length > 1 ? `${it.a.title} và ${r.m.p.items.length - 1} bài khác` : it.a.title, label: "Nhắc việc", date: it.d ? it.d.date : "", message: r.m.text }).catch(() => {});
+        }
+      }
+      const okN = results.filter((x) => x.ok).length;
+      $("#composeResults").hidden = false;
+      $("#composeResults").replaceChildren(...results.map((x) => el("li", { class: x.ok ? "ok" : "bad", text: `${x.ok ? "✓ Đã gửi" : "✗ Chưa gửi được"}: ${x.m.name ? x.m.name + " · " : ""}${x.m.to}${x.ok ? "" : " (" + x.error + ")"}` })));
+      for (const x of results) if (x.ok) composeState.picked.delete(x.m.to);
+      renderCompose();
+      toast(okN === results.length ? `Đã gửi ${okN} email nhắc.` : `Đã gửi ${okN}/${results.length} email; xem lỗi trong cửa sổ.`, okN !== results.length);
+    } finally {
+      btn.disabled = composeState.picked.size === 0;
+    }
   }
 
   /* ---------------- tab Ngày đẹp nộp bài ---------------- */
