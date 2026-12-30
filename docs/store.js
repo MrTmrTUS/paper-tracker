@@ -180,6 +180,18 @@
     ["bonus_amount", "Thưởng mục tiêu"],
     ["tax_amount", "Thuế"],
   ];
+  /* Tác giả chính / tác giả liên hệ: theo ô tick; bài cũ chưa tick thì đoán từ vai trò đã ghi. */
+  const plainRole = (r) => String(r || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
+  const roleIsFirst = (r) => /\b(chinh|first|dung dau|thu nhat)\b/.test(plainRole(r)) && !/\bdong tac gia\b/.test(plainRole(r));
+  const roleIsCorr = (r) => /\b(lien he|corresponding|corr)\b/.test(plainRole(r));
+  const authorFlags = (p) => ({
+    first: typeof p.first === "boolean" ? p.first : roleIsFirst(p.role),
+    corr: typeof p.corr === "boolean" ? p.corr : roleIsCorr(p.role),
+  });
+  const authorKeep = (src, out) => {
+    for (const k of ["first", "corr"]) if (typeof src[k] === "boolean") out[k] = src[k];
+    return out;
+  };
   const personnelCost = (a) => (a.participants || []).reduce((s, p) => s + (Number(p.pay) || 0), 0) + (Number(a.writer_pay) || 0);
   const netAmount = (a) => (Number(a.bonus_amount) || 0) - (Number(a.submission_fee) || 0) - personnelCost(a) - (Number(a.tax_amount) || 0);
 
@@ -369,6 +381,7 @@
         const email = String(p.email ?? "").trim().toLowerCase().slice(0, 200);
         if (email && !EMAIL_RE.test(email)) throw new ValidationError(`Email của ${name || "người tham gia"} không hợp lệ.`);
         if (email) out.email = email;
+        for (const k of ["first", "corr"]) if (typeof p[k] === "boolean") out[k] = p[k]; // tác giả chính / liên hệ
         return out;
       })
       .filter((p) => p.name)
@@ -869,7 +882,7 @@
     /* Tách bài thành 3 phần: phần chung (người được giao), phí / thưởng / thuế (admin, boss),
        chi trả từng người (chỉ admin). */
     _split(clean) {
-      const pub = { ...clean, participants: clean.participants.map((p) => (p.email ? { name: p.name, role: p.role, email: p.email } : { name: p.name, role: p.role })) };
+      const pub = { ...clean, participants: clean.participants.map((p) => authorKeep(p, p.email ? { name: p.name, role: p.role, email: p.email } : { name: p.name, role: p.role })) };
       for (const [k] of FIN_FIELDS) delete pub[k];
       delete pub.finance_expr;
       delete pub.writer_pay;
@@ -903,7 +916,7 @@
       const pays = this.isFullAdmin ? (staff && Array.isArray(staff.pays) ? staff.pays : fin && Array.isArray(fin.pays) ? fin.pays : []) : [];
       const used = new Set();
       a.participants = a.participants.map((p) => {
-        const base = { name: p.name, role: p.role, ...(p.email ? { email: p.email } : {}) };
+        const base = authorKeep(p, { name: p.name, role: p.role, ...(p.email ? { email: p.email } : {}) });
         const i = pays.findIndex((x, j) => !used.has(j) && x.name === p.name);
         if (i < 0) return base;
         used.add(i);
@@ -1344,7 +1357,7 @@
   global.PaperStore = {
     STATUSES, SUBMITTED, NOT_SUBMITTED, ACCEPTED, MONTH_RE, ValidationError,
     PROGRESS_DATES, REVISION_KINDS, cleanProgress, suggestStatus, openDeadlines, daysBetween, reminderSuggestions,
-    RANKS, RANK_LABEL, rankShown, FILE_KINDS, FILE_MAX_MB, REVIEW_STATUS, fileSize,
+    RANKS, RANK_LABEL, rankShown, authorFlags, roleIsFirst, roleIsCorr, FILE_KINDS, FILE_MAX_MB, REVIEW_STATUS, fileSize,
     cleanArticle, cleanJournal, normIssn, totals, toInt, evalMoney, isFormula, personnelCost, netAmount, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey, MIN_GROUP_PASS,
   };
 })(typeof window !== "undefined" ? window : globalThis);

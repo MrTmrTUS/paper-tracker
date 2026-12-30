@@ -222,6 +222,7 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   const pp = w.document.querySelector("#peopleRows .p-pick select");
   assert(pp, "người tham gia có ô chọn thành viên");
   assert.strictEqual(pp.value, "__other", "Nguyễn Văn A không có trong danh sách: người ngoài nhóm");
+  w.document.querySelector('#peopleRows [name="p_corr"]').checked = true; // tác giả liên hệ
   $(w, "#addRevision").click();
   w.document.querySelector('#revRows [name="r_due"]').value = ld(2);
   await submit(w, "#articleForm", () => !$(w, "#articleDialog").open, "lưu người phụ trách");
@@ -491,6 +492,7 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   assert.strictEqual($(w, "#articleForm").elements.submission_fee.value, "2.000.000", "boss thấy phí");
   assert.strictEqual(w.document.querySelector('#peopleRows [name="p_pay"]').value, "", "boss không thấy chi trả");
   assert.strictEqual($(w, "#articleForm").elements.writer_pay.value, "", "boss không thấy chi cho người viết");
+  assert(w.document.querySelector('#peopleRows [name="p_corr"]').checked, "ô tác giả liên hệ giữ qua mã hóa");
   $(w, "#articleForm").elements.info.value = "boss ghi chú";
   await submit(w, "#articleForm", () => !$(w, "#articleDialog").open, "boss sửa bài");
   dd = await dump();

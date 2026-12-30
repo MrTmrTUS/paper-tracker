@@ -174,6 +174,78 @@
     renderYear();
     renderRows();
     renderStaff();
+    renderAuthors();
+  }
+
+  /* ---------------- bài theo hạng báo của tác giả chính / tác giả liên hệ ---------------- */
+  const AUTHOR_RANKS = ["q1", "q2", "q3", "q4", "other"];
+  const authorOpen = new Set();
+  function authorScope() {
+    const mode = $("#authorStatus").value;
+    return staffScope().filter((a) => a.status !== "tu_choi"
+      && (mode === "all" || (mode === "accepted" ? S.ACCEPTED.has(a.status) : S.SUBMITTED.has(a.status))));
+  }
+  function authorStats(arts) {
+    const by = new Map();
+    for (const a of arts) {
+      const r = S.rankShown(a);
+      const rk = ["q1", "q2", "q3", "q4"].includes(r) ? r : "other";
+      for (const p of a.participants || []) {
+        const f = S.authorFlags(p);
+        if (!f.first && !f.corr) continue;
+        const m = memberBy(p.email, p.name);
+        const key = m ? "e:" + m.email : p.email ? "e:" + p.email : "n:" + normName(p.name);
+        const e = by.get(key) || { key, name: m ? memberLabel(m) : p.name, email: m ? m.email : p.email || "",
+          first: Object.fromEntries(AUTHOR_RANKS.map((k) => [k, 0])), corr: Object.fromEntries(AUTHOR_RANKS.map((k) => [k, 0])), items: [] };
+        if (f.first) e.first[rk]++;
+        if (f.corr) e.corr[rk]++;
+        e.items.push({ a, rk, first: f.first, corr: f.corr });
+        by.set(key, e);
+      }
+    }
+    const tot = (o) => AUTHOR_RANKS.reduce((s, k) => s + o[k], 0);
+    return [...by.values()].map((e) => ({ ...e, firstTotal: tot(e.first), corrTotal: tot(e.corr) }))
+      .sort((x, y) => y.first.q1 + y.corr.q1 - (x.first.q1 + x.corr.q1) || y.firstTotal + y.corrTotal - (x.firstTotal + x.corrTotal) || String(x.name).localeCompare(String(y.name), "vi"));
+  }
+  function renderAuthors() {
+    const list = authorStats(authorScope());
+    $("#authorTitle").textContent = `Bài theo hạng báo của tác giả chính và tác giả liên hệ${state.view === "month" ? " tháng " + monthLabel(state.month) : " (tất cả)"}`;
+    $("#authorEmpty").hidden = list.length > 0;
+    const num = (n, cls) => el("td", { class: "num" + (cls ? " " + cls : "") + (n ? "" : " zero"), text: n ? String(n) : "·" });
+    const rows = [];
+    for (const e of list) {
+      const open = authorOpen.has(e.key);
+      rows.push(el("tr", { class: "author-row" + (open ? " open" : ""), tabindex: "0",
+        onclick: () => { if (open) authorOpen.delete(e.key); else authorOpen.add(e.key); renderAuthors(); },
+        onkeydown: (ev) => { if (ev.key === "Enter") ev.currentTarget.click(); } },
+        el("td", {}, el("div", { class: "t-main", text: e.name }), e.email ? el("div", { class: "muted small", text: e.email }) : null),
+        ...AUTHOR_RANKS.map((k) => num(e.first[k], k === "q1" ? "q1" : "")), num(e.firstTotal, "tot"),
+        ...AUTHOR_RANKS.map((k) => num(e.corr[k], k === "q1" ? "q1" : "")), num(e.corrTotal, "tot")));
+      if (open) {
+        rows.push(el("tr", { class: "author-detail" }, el("td", { colspan: "13" }, el("table", {}, el("tbody", {}, ...e.items.map(({ a, rk, first, corr }) =>
+          el("tr", { onclick: (ev) => { ev.stopPropagation(); openArticle(a); } },
+            el("td", {}, el("span", { class: `rank r-${rk === "other" ? "none" : rk}`, text: rk === "other" ? "Khác" : S.RANK_LABEL[rk] })),
+            el("td", { class: "t-main", text: a.title }),
+            el("td", { class: "muted small", text: [first ? "tác giả chính" : "", corr ? "tác giả liên hệ" : ""].filter(Boolean).join(", ") }),
+            el("td", {}, el("span", { class: `pill s-${a.status}`, text: STATUS_LABEL[a.status] || a.status })),
+            el("td", { class: "muted small", text: "Tháng " + monthLabel(a.goal_month) }))))))));
+      }
+    }
+    $("#authorRows").replaceChildren(...rows);
+  }
+  function exportAuthorCsv() {
+    const list = authorStats(authorScope());
+    const esc = (v) => { let s = String(v ?? ""); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const cols = (p) => ["Q1", "Q2", "Q3", "Q4", "Khác", "Tổng"].map((q) => `${p} ${q}`);
+    const lines = [["Nhân sự", "Email", ...cols("Tác giả chính"), ...cols("Tác giả liên hệ")].map(esc).join(",")];
+    for (const e of list) lines.push([e.name, e.email, ...AUTHOR_RANKS.map((k) => e.first[k]), e.firstTotal, ...AUTHOR_RANKS.map((k) => e.corr[k]), e.corrTotal].map(esc).join(","));
+    lines.push("");
+    lines.push(["Nhân sự", "Hạng", "Bài", "Vai trò", "Trạng thái", "Tháng mục tiêu"].map(esc).join(","));
+    for (const e of list) for (const it of e.items) {
+      lines.push([e.name, it.rk === "other" ? "Khác" : S.RANK_LABEL[it.rk], it.a.title, [it.first ? "Tác giả chính" : "", it.corr ? "Tác giả liên hệ" : ""].filter(Boolean).join(", "), STATUS_LABEL[it.a.status], it.a.goal_month].map(esc).join(","));
+    }
+    download(`tac-gia-theo-hang-${state.view === "month" ? state.month : "tat-ca"}.csv`, "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");
+    if (state.store.kind === "cloud") toast("Tệp Excel chưa mã hóa. Hãy cất ở chỗ an toàn.", true);
   }
 
   /* ---------------- chi nhân sự theo người (chỉ quản trị) ---------------- */
@@ -765,9 +837,19 @@
       const outside = !m && !!p.name;
       name.hidden = !outside; email.hidden = !outside;
     }
+    const flags = S.authorFlags(p);
+    const role = el("input", { name: "p_role", placeholder: "Vai trò", list: "roles", value: p.role, "aria-label": "Vai trò" });
+    const isFirst = el("input", { type: "checkbox", name: "p_first" });
+    const isCorr = el("input", { type: "checkbox", name: "p_corr" });
+    isFirst.checked = flags.first; isCorr.checked = flags.corr;
+    role.addEventListener("change", () => { if (S.roleIsFirst(role.value)) isFirst.checked = true; if (S.roleIsCorr(role.value)) isCorr.checked = true; });
+    const roleCell = el("div", { class: "p-role" }, role,
+      el("div", { class: "p-author" },
+        el("label", { title: "Tác giả chính (first author)" }, isFirst, " Tác giả chính"),
+        el("label", { title: "Tác giả liên hệ (corresponding author)" }, isCorr, " Tác giả liên hệ")));
     const row = el("div", { class: "person" + (pick ? " picker" : "") },
       pick ? el("div", { class: "p-pick" }, pick, name, email) : name,
-      el("input", { name: "p_role", placeholder: "Vai trò", list: "roles", value: p.role, "aria-label": "Vai trò" }),
+      roleCell,
       pick ? null : email,
       el("div", { class: "pay-wrap staff-fin" },
         el("input", { name: "p_pay", placeholder: "Chi trả (đ), VD 5*1000000", value: moneyText(p.pay, p.pay_expr), "aria-label": "Chi trả cho người này", "data-money": true, autocomplete: "off" }),
@@ -911,6 +993,7 @@
       participants: [...document.querySelectorAll("#peopleRows .person")].map((r) => ({
         name: r.querySelector('[name="p_name"]').value, role: r.querySelector('[name="p_role"]').value,
         email: r.querySelector('[name="p_email"]').value,
+        first: r.querySelector('[name="p_first"]').checked, corr: r.querySelector('[name="p_corr"]').checked,
         ...(canSeeStaff() ? { pay: r.querySelector('[name="p_pay"]').value } : {}),
       })),
       journal: state.journal,
@@ -1321,6 +1404,8 @@
     $("#btnJournal").addEventListener("click", () => openJournal(false));
     $("#btnLucky").addEventListener("click", openLucky);
     $("#btnKpi").addEventListener("click", openKpi);
+    $("#authorStatus").addEventListener("change", renderAuthors);
+    $("#btnAuthorCsv").addEventListener("click", exportAuthorCsv);
     // Bấm logo: về trang chính (tháng này), đóng mọi hộp thoại đang mở.
     const goHome = () => {
       const inside = $("#authView").hidden && $("#lockView").hidden && $("#noAccessView").hidden;

@@ -215,6 +215,37 @@
       </div>
     </section>
 
+    <section class="card author-card" id="authorCard">
+      <div class="card-head">
+        <h2 id="authorTitle">Bài theo hạng báo của tác giả chính và tác giả liên hệ</h2>
+        <div class="filters">
+          <select id="authorStatus" aria-label="Tính những bài nào">
+            <option value="submitted">Bài đã nộp trở lên (trừ bị từ chối)</option>
+            <option value="accepted">Bài đã chấp nhận, đã đăng</option>
+            <option value="all">Mọi bài (trừ bị từ chối)</option>
+          </select>
+          <button type="button" class="btn ghost" id="btnAuthorCsv">Xuất Excel</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="author-table">
+          <thead>
+            <tr>
+              <th rowspan="2">Nhân sự</th>
+              <th colspan="6" class="grp grp-first">Tác giả chính</th>
+              <th colspan="6" class="grp grp-corr">Tác giả liên hệ</th>
+            </tr>
+            <tr>
+              <th class="num">Q1</th><th class="num">Q2</th><th class="num">Q3</th><th class="num">Q4</th><th class="num" title="Chưa xếp hạng hoặc chưa chọn hạng">Khác</th><th class="num tot">Tổng</th>
+              <th class="num">Q1</th><th class="num">Q2</th><th class="num">Q3</th><th class="num">Q4</th><th class="num" title="Chưa xếp hạng hoặc chưa chọn hạng">Khác</th><th class="num tot">Tổng</th>
+            </tr>
+          </thead>
+          <tbody id="authorRows"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="authorEmpty" hidden>Chưa có bài nào có tác giả chính hoặc tác giả liên hệ. Mở bài, ở mục Người tham gia tick ô <strong>Tác giả chính</strong> hoặc <strong>Tác giả liên hệ</strong>.</p>
+    </section>
+
     <section class="card fin staff-fin" id="staffCard">
       <div class="card-head">
         <h2 id="staffTitle">Chi nhân sự</h2>

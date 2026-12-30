@@ -170,6 +170,13 @@ class ServerTest(unittest.TestCase):
         s, a2 = self.call("PUT", f"/api/articles/{a['id']}", {**a, "abstract": "x" * 20000})
         self.assertEqual((s, len(a2["abstract"])), (200, 10000))
 
+    def test_13_author_flags(self):
+        s, a = self.call("POST", "/api/articles", {"title": "Bài tác giả", "participants": [
+            {"name": "A", "role": "Tác giả chính", "first": True, "corr": True}, {"name": "B", "first": False}, {"name": "C"}]})
+        self.assertEqual(s, 201, a)
+        got = [(p["name"], p.get("first"), p.get("corr")) for p in a["participants"]]
+        self.assertEqual(got, [("A", True, True), ("B", False, None), ("C", None, None)])
+
     def test_10_journal_rank(self):
         s, a = self.call("POST", "/api/articles", {"title": "Bài hạng", "journal_rank": "Q1"})
         self.assertEqual(s, 201, a)

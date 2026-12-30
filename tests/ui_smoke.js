@@ -131,6 +131,32 @@ function submit(w, sel) {
   assert.strictEqual(doc.querySelector("thead tr").children[1].textContent, "Hạng báo", "cột nằm giữa Bài và Trạng thái");
   assert.strictEqual(doc.querySelector("thead tr").children[2].textContent, "Trạng thái");
   assert.strictEqual($(w, "#sSubmitted").textContent, "1");
+  // Tác giả chính / liên hệ: tick trong Người tham gia, thống kê theo hạng trên trang chính.
+  assert($(w, "#authorEmpty").hidden === false, "chưa có tác giả chính thì báo cách tick");
+  doc.querySelector("#rows tr").click();
+  const pr = doc.querySelectorAll("#peopleRows .person");
+  pr[0].querySelector('[name="p_first"]').checked = true;
+  pr[0].querySelector('[name="p_corr"]').checked = true;
+  const role2 = pr[1].querySelector('[name="p_role"]');
+  role2.value = "Tác giả liên hệ"; role2.dispatchEvent(new w.Event("change"));
+  assert(pr[1].querySelector('[name="p_corr"]').checked && !pr[1].querySelector('[name="p_first"]').checked, "gõ vai trò thì tự tick");
+  submit(w, "#articleForm");
+  await tick(w, 200);
+  assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
+  const arow = (n) => [...doc.querySelectorAll("#authorRows .author-row")].find((r) => r.textContent.includes(n));
+  const acells = (n) => [...arow(n).querySelectorAll("td")].slice(1).map((t) => t.textContent);
+  assert.deepStrictEqual(acells("Namu"), ["1", "·", "·", "·", "·", "1", "1", "·", "·", "·", "·", "1"], "Namu: chính Q1 và liên hệ Q1");
+  assert.deepStrictEqual(acells("Đồng tác giả A"), ["·", "·", "·", "·", "·", "·", "1", "·", "·", "·", "·", "1"], "A: liên hệ Q1");
+  arow("Namu").click();
+  assert.match(doc.querySelector("#authorRows .author-detail").textContent, /Q1.*Bài thử 1.*tác giả chính, tác giả liên hệ/s);
+  $(w, "#authorStatus").value = "accepted"; $(w, "#authorStatus").dispatchEvent(new w.Event("change"));
+  assert.strictEqual(doc.querySelectorAll("#authorRows .author-row").length, 0, "chưa có bài chấp nhận");
+  $(w, "#authorStatus").value = "submitted"; $(w, "#authorStatus").dispatchEvent(new w.Event("change"));
+  $(w, "#btnAuthorCsv").click();
+  assert((w.__downloads || []).some((n) => n.startsWith("tac-gia-theo-hang")), "xuất Excel");
+  doc.querySelector("#rows tr").click();
+  assert(doc.querySelectorAll("#peopleRows .person")[0].querySelector('[name="p_first"]').checked, "mở lại vẫn giữ tick");
+  $(w, "#articleDialog").close();
   assert.match($(w, "#sFees").textContent, /1\.200\.000/);
 
   // Đặt mục tiêu 2 bài -> 1/2, 50%.

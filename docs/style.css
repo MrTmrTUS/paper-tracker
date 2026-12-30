@@ -598,3 +598,24 @@ td, th { padding-left: 9px; padding-right: 9px; }
 
 #brandHome { cursor: pointer; border-radius: 8px; }
 #brandHome:focus-visible { outline: 2px solid var(--brass); outline-offset: 4px; }
+
+/* Người tham gia: ô tick tác giả chính / liên hệ dưới ô vai trò */
+.person .p-role { display: grid; gap: 4px; min-width: 0; }
+.person .p-author { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.person .p-author label { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; white-space: nowrap; }
+
+/* Bảng tác giả chính / liên hệ theo hạng */
+.author-table th.grp { text-align: center; border-bottom: 1px solid var(--line); }
+.author-table th.grp-first { color: var(--navy); box-shadow: inset 0 3px 0 var(--navy); }
+.author-table th.grp-corr { color: #8A5A1E; box-shadow: inset 0 3px 0 var(--brass); }
+.author-table td.num, .author-table th.num { text-align: center; width: 1%; min-width: 46px; font-variant-numeric: tabular-nums; }
+.author-table td.zero { color: #C9C2B2; }
+.author-table td.tot, .author-table th.tot { font-weight: 700; background: var(--tint); }
+.author-table td.q1:not(.zero) { color: #1E6B3A; font-weight: 700; }
+.author-table td:nth-child(7), .author-table thead tr:nth-child(2) th:nth-child(6) { border-right: 2px solid var(--line); }
+.author-row { cursor: pointer; }
+.author-row td:first-child .t-main::before { content: "▸ "; color: var(--muted); }
+.author-row.open td:first-child .t-main::before { content: "▾ "; }
+.author-detail > td { background: var(--tint); padding: 6px 10px 10px 26px; }
+.author-detail table td { background: none; border-bottom: 1px dashed var(--line); padding: 6px 8px; white-space: normal; }
+.author-detail table tr { cursor: pointer; }
