@@ -134,6 +134,8 @@ Khóa Gemini chỉ nằm ở Secrets trên Supabase; hàm chỉ trả lời ngư
 
 Phí nộp / phí đăng, thưởng mục tiêu và thuế lưu riêng trong bảng `paper_finance` (Quản trị và Boss đọc được); chi trả cho từng người tham gia lưu trong `paper_staffpay` (chỉ Quản trị). **Nhận ròng** (= thưởng − phí đăng − chi nhân sự − thuế) cần chi nhân sự nên Boss không thấy. Thành viên thường không thấy các ô, cột và thẻ số liệu về tiền, kể cả khi biết mật khẩu nhóm. Thành viên sửa bài cũng không làm mất số tiền quản trị đã nhập.
 
+Ở mục **Tiến độ** của bài có ô **Chi cho người viết** (chỉ Quản trị thấy, nhập được công thức): khoản trả cho người phụ trách viết, cộng vào chi nhân sự cùng chi trả của từng người tham gia.
+
 Bảng **Chi nhân sự** (cuối trang, chỉ Quản trị thấy) gom theo từng người tham gia trong các bài đang xem (theo tháng hoặc tất cả): vai trò, số bài, số bài đã chấp nhận, tổng chi trả; bấm một người để xem từng bài và số tiền, **Xuất Excel** để lấy bảng chi tiết. Danh sách bài cũng có cột **Chi nhân sự**.
 
 Các ô tiền nhập được công thức như Excel: `+ − * / ( )` và `%`, ví dụ `2600*30000`, `(5+3)*1.000.000`, `50000000*10%`. App hiện kết quả ngay dưới ô và giữ nguyên công thức khi mở lại bài.

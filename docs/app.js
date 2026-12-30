@@ -183,6 +183,17 @@
         e.items.push({ a, pay: Number(p.pay) || 0, expr: p.pay_expr || "", role: p.role || "" });
         by.set(key, e);
       }
+      // Chi cho người phụ trách viết (ô ở mục Tiến độ).
+      const prog = a.progress || {};
+      const wp = Number(a.writer_pay) || 0;
+      if (wp && (prog.owner_name || prog.owner_email)) {
+        const key = prog.owner_email ? "e:" + String(prog.owner_email).toLowerCase() : "n:" + String(prog.owner_name).trim().toLowerCase();
+        const e = by.get(key) || { name: String(prog.owner_name || prog.owner_email).trim(), roles: new Set(), total: 0, items: [] };
+        e.roles.add("Phụ trách viết");
+        e.total += wp;
+        e.items.push({ a, pay: wp, expr: (a.finance_expr || {}).writer_pay || "", role: "Phụ trách viết" });
+        by.set(key, e);
+      }
     }
     return [...by.values()].sort((x, y) => y.total - x.total || x.name.localeCompare(y.name, "vi"));
   }
@@ -210,8 +221,8 @@
       const row = el("tr", { class: "staff-row", tabindex: "0" },
         el("td", { text: e.name }),
         el("td", { class: "muted small", text: [...e.roles].join(", ") }),
-        el("td", { class: "num", text: String(e.items.length) }),
-        el("td", { class: "num", text: String(e.items.filter((it) => S.ACCEPTED.has(it.a.status)).length) }),
+        el("td", { class: "num", text: String(new Set(e.items.map((it) => it.a.id)).size) }),
+        el("td", { class: "num", text: String(new Set(e.items.filter((it) => S.ACCEPTED.has(it.a.status)).map((it) => it.a.id)).size) }),
         el("td", { class: "num", text: fmtMoney(e.total) }));
       const toggle = () => { detail.hidden = !detail.hidden; row.classList.toggle("open", !detail.hidden); };
       row.addEventListener("click", toggle);
@@ -485,7 +496,7 @@
           el("td", { class: "people-cell", text: people, title: a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "")).join("\n") }),
           el("td", { class: "num fin", text: a.submission_fee ? fmtMoney(a.submission_fee) : "" }),
           el("td", { class: "num fin", text: a.bonus_amount ? fmtMoney(a.bonus_amount) : "" }),
-          el("td", { class: "num fin staff-fin", text: canSeeStaff() && S.personnelCost(a) ? fmtMoney(S.personnelCost(a)) : "", title: canSeeStaff() ? a.participants.filter((p) => p.pay).map((p) => `${p.name}: ${fmtMoney(p.pay)}`).join("\n") : "" }),
+          el("td", { class: "num fin staff-fin", text: canSeeStaff() && S.personnelCost(a) ? fmtMoney(S.personnelCost(a)) : "", title: canSeeStaff() ? [...(a.writer_pay ? [`Người viết${(a.progress || {}).owner_name ? " (" + a.progress.owner_name + ")" : ""}: ${fmtMoney(a.writer_pay)}`] : []), ...a.participants.filter((p) => p.pay).map((p) => `${p.name}: ${fmtMoney(p.pay)}`)].join("\n") : "" }),
           el("td", { class: "num fin staff-fin" + (S.netAmount(a) < 0 ? " neg" : ""), text: canSeeStaff() && (a.bonus_amount || a.submission_fee || a.tax_amount || S.personnelCost(a)) ? fmtSigned(S.netAmount(a)) : "", title: canSeeStaff() ? `Chi nhân sự ${fmtMoney(S.personnelCost(a))}, thuế ${fmtMoney(a.tax_amount || 0)}` : "" }))
       );
     }
@@ -600,7 +611,7 @@
 
   function updateMoneySummary() {
     const f = $("#articleForm");
-    let personnel = 0;
+    let personnel = previewMoney(f.elements.writer_pay);
     document.querySelectorAll('#peopleRows [name="p_pay"]').forEach((inp) => { personnel += previewMoney(inp); });
     const val = (n) => previewMoney(f.elements[n]);
     const net = val("bonus_amount") - val("submission_fee") - personnel - val("tax_amount");
@@ -622,7 +633,7 @@
       f.elements[name].value = data[name] || (name === "status" ? "dang_viet" : "");
     }
     const expr = data.finance_expr || {};
-    for (const k of ["submission_fee", "bonus_amount", "tax_amount"]) f.elements[k].value = moneyText(data[k], expr[k]);
+    for (const k of ["submission_fee", "bonus_amount", "tax_amount", "writer_pay"]) f.elements[k].value = moneyText(data[k], expr[k]);
     const rows = $("#peopleRows");
     rows.replaceChildren(...(data.participants.length ? data.participants : [{ name: "", role: "" }]).map(personRow));
     updateMoneySummary();
@@ -670,6 +681,7 @@
       journal_url: v("journal_url"), status: v("status"), goal_month: v("goal_month"),
       start_date: v("start_date"), submit_date: v("submit_date"), info: v("info"),
       ...(canSeeFinance() ? { submission_fee: v("submission_fee"), bonus_amount: v("bonus_amount"), tax_amount: v("tax_amount") } : {}),
+      ...(canSeeStaff() ? { writer_pay: v("writer_pay") } : {}),
       participants: [...document.querySelectorAll("#peopleRows .person")].map((r) => ({
         name: r.querySelector('[name="p_name"]').value, role: r.querySelector('[name="p_role"]').value,
         email: r.querySelector('[name="p_email"]').value,
@@ -993,7 +1005,7 @@
     const head = ["Tên bài / sản phẩm", "Hạng báo", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái", "Tháng mục tiêu",
       "Ngày bắt đầu", "Ngày nộp", "Dự kiến xong bản thảo", "Xong bản thảo", "Dự kiến nộp", "Ngày chấp nhận", "Ngày đăng",
       "Số vòng sửa", "Hạn gần nhất", "Người tham gia",
-      ...(canSeeFinance() ? ["Phí nộp (VND)", "Thưởng mục tiêu (VND)"] : []), ...(canSeeStaff() ? ["Chi nhân sự (VND)"] : []),
+      ...(canSeeFinance() ? ["Phí nộp (VND)", "Thưởng mục tiêu (VND)"] : []), ...(canSeeStaff() ? ["Chi người viết (VND)", "Chi nhân sự (VND)"] : []),
       ...(canSeeFinance() ? ["Thuế (VND)"] : []), ...(canSeeStaff() ? ["Nhận ròng (VND)"] : []), "Thông tin", ...J.STAT_FIELDS.map(([, label]) => label)];
     const esc = (v) => {
       let s = String(v ?? "");
@@ -1010,7 +1022,7 @@
         ((a.progress || {}).revisions || []).length || "",
         (() => { const d = nextDeadline(a); return d ? `${d.label} ${fmtDate(d.date)}` : ""; })(),
         a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "") + (canSeeStaff() && p.pay ? `: ${p.pay}` : "")).join("; "),
-        ...(canSeeFinance() ? [a.submission_fee || 0, a.bonus_amount || 0] : []), ...(canSeeStaff() ? [S.personnelCost(a)] : []),
+        ...(canSeeFinance() ? [a.submission_fee || 0, a.bonus_amount || 0] : []), ...(canSeeStaff() ? [a.writer_pay || 0, S.personnelCost(a)] : []),
         ...(canSeeFinance() ? [a.tax_amount || 0] : []), ...(canSeeStaff() ? [S.netAmount(a)] : []),
         a.info, ...J.STAT_FIELDS.map(([k]) => j[k] ?? "")].map(esc).join(","));
     }

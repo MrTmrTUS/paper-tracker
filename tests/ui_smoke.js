@@ -88,6 +88,22 @@ function submit(w, sel) {
   await tick(w, 200);
   assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
   assert.strictEqual(doc.querySelectorAll("#rows tr").length, 1);
+  // Chi cho người viết ở mục Tiến độ: cộng vào Chi nhân sự, có dòng riêng trong bảng chi nhân sự.
+  doc.querySelector("#rows tr").click();
+  const fw = $(w, "#articleForm");
+  fw.elements.owner_name.value = "Người Viết";
+  fw.elements.writer_pay.value = "2*1000000";
+  fw.elements.writer_pay.dispatchEvent(new w.Event("input", { bubbles: true }));
+  assert.match(fw.querySelector(".writer-pay .calc").textContent, /2\.000\.000/);
+  submit(w, "#articleForm");
+  await tick(w, 200);
+  assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
+  assert.match(doc.querySelector("#rows tr td:nth-child(9)").textContent, /2\.000\.000/, "cột Chi nhân sự gồm chi người viết");
+  assert.match($(w, "#staffRows").textContent, /Người Viết.*Phụ trách viết.*2\.000\.000/s);
+  doc.querySelector("#rows tr").click();
+  $(w, "#articleForm").elements.writer_pay.value = "";
+  submit(w, "#articleForm");
+  await tick(w, 200);
   // Hạng báo: chưa chọn thì đoán từ "Scopus Q2" (viền đứt), chọn Q1 thì hiện Q1.
   let rk = doc.querySelector("#rows tr td:nth-child(2) .rank");
   assert(rk && rk.textContent === "Q2" && rk.classList.contains("r-q2") && rk.classList.contains("guess"), "đoán hạng từ loại sản phẩm");

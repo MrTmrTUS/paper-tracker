@@ -180,7 +180,7 @@
     ["bonus_amount", "Thưởng mục tiêu"],
     ["tax_amount", "Thuế"],
   ];
-  const personnelCost = (a) => (a.participants || []).reduce((s, p) => s + (Number(p.pay) || 0), 0);
+  const personnelCost = (a) => (a.participants || []).reduce((s, p) => s + (Number(p.pay) || 0), 0) + (Number(a.writer_pay) || 0);
   const netAmount = (a) => (Number(a.bonus_amount) || 0) - (Number(a.submission_fee) || 0) - personnelCost(a) - (Number(a.tax_amount) || 0);
 
   const ISSN_RE = /^(\d{4})-?(\d{3}[\dXx])$/;
@@ -387,6 +387,7 @@
       submission_fee: money("submission_fee", "Phí nộp"),
       bonus_amount: money("bonus_amount", "Thưởng mục tiêu"),
       tax_amount: money("tax_amount", "Thuế"),
+      writer_pay: money("writer_pay", "Chi cho người viết"),
       finance_expr,
       participants,
       journal: cleanJournal(data.journal),
@@ -849,12 +850,17 @@
       const pub = { ...clean, participants: clean.participants.map((p) => (p.email ? { name: p.name, role: p.role, email: p.email } : { name: p.name, role: p.role })) };
       for (const [k] of FIN_FIELDS) delete pub[k];
       delete pub.finance_expr;
+      delete pub.writer_pay;
+      const fexpr = { ...(clean.finance_expr || {}) };
+      const writerExpr = fexpr.writer_pay || "";
+      delete fexpr.writer_pay;
       const fin = {
         submission_fee: clean.submission_fee, bonus_amount: clean.bonus_amount, tax_amount: clean.tax_amount,
-        finance_expr: clean.finance_expr,
+        finance_expr: fexpr,
       };
       const staff = {
         pays: clean.participants.filter((p) => p.pay || p.pay_expr).map((p) => ({ name: p.name, pay: p.pay, pay_expr: p.pay_expr || "" })),
+        writer_pay: clean.writer_pay || 0, writer_pay_expr: writerExpr,
       };
       return { pub, fin, staff };
     }
@@ -864,6 +870,12 @@
         a.finance_expr = fin.finance_expr && typeof fin.finance_expr === "object" ? fin.finance_expr : {};
       } else {
         a.finance_hidden = !this.isManager;
+      }
+      // Chi cho người viết: chỉ admin (nằm cùng phần chi trả từng người).
+      delete a.writer_pay;
+      if (this.isFullAdmin && staff) {
+        a.writer_pay = Number(staff.writer_pay) || 0;
+        if (staff.writer_pay_expr) a.finance_expr = { ...(a.finance_expr || {}), writer_pay: staff.writer_pay_expr };
       }
       // Bản trước để chi trả chung với phí; chỉ admin mới dùng phần đó.
       const pays = this.isFullAdmin ? (staff && Array.isArray(staff.pays) ? staff.pays : fin && Array.isArray(fin.pays) ? fin.pays : []) : [];

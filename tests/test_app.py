@@ -153,6 +153,16 @@ class ServerTest(unittest.TestCase):
         s, r = self.call("POST", "/api/articles", {"title": "x", "participants": [{"name": "C", "pay": -1}]})
         self.assertEqual(s, 400)
 
+    def test_11_writer_pay(self):
+        s, a = self.call("POST", "/api/articles", {
+            "title": "Bài người viết", "goal_month": "2027-03", "status": "chap_nhan", "bonus_amount": 10000000,
+            "writer_pay": 3000000, "finance_expr": {"writer_pay": "3*1000000"},
+            "participants": [{"name": "A", "pay": 1000000}], "progress": {"owner_name": "Bạn B"}})
+        self.assertEqual(s, 201, a)
+        self.assertEqual((a["writer_pay"], a["finance_expr"].get("writer_pay")), (3000000, "3*1000000"))
+        s, sm = self.call("GET", "/api/summary?month=2027-03")
+        self.assertEqual((sm["personnel"], sm["net"]), (4000000, 6000000))
+
     def test_10_journal_rank(self):
         s, a = self.call("POST", "/api/articles", {"title": "Bài hạng", "journal_rank": "Q1"})
         self.assertEqual(s, 201, a)

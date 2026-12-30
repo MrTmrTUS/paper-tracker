@@ -250,6 +250,10 @@
             <label class="owner-pick" hidden>Người phụ trách viết<select id="ownerPick" aria-label="Chọn người phụ trách"></select></label>
             <label class="owner-free">Người phụ trách viết<input name="owner_name" list="ownerNames" placeholder="Họ tên" autocomplete="off"></label>
             <label class="owner-free">Email người phụ trách (để nhắc việc)<input name="owner_email" type="email" list="ownerEmails" placeholder="ten@example.com" autocomplete="off"></label>
+            <label class="staff-fin writer-pay">Chi cho người viết (đ)
+              <input name="writer_pay" placeholder="VD 5*1000000" data-money autocomplete="off" inputmode="decimal">
+              <span class="calc"></span>
+            </label>
             <datalist id="ownerNames"></datalist><datalist id="ownerEmails"></datalist>
           </div>
           <div class="progress-grid">
