@@ -651,6 +651,16 @@
 
   /* ---------------- Dùng chung qua Supabase ---------------- */
   const SESSION_KEY = "paper-tracker-session";
+  /* Giới hạn thời gian chờ mỗi yêu cầu, để app không đứng im khi mạng hoặc Supabase chậm. */
+  const timeoutSignal = (ms) => (global.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
+  function netError(e) {
+    const timeout = e && (e.name === "TimeoutError" || e.name === "AbortError");
+    const err = new ValidationError(timeout
+      ? "Supabase phản hồi quá chậm (quá 30 giây). Kiểm tra mạng rồi bấm Thử lại."
+      : "Không kết nối được tới Supabase. Kiểm tra mạng rồi bấm Thử lại.");
+    err.network = true;
+    return err;
+  }
 
   function authMessage(out, status) {
     const raw = (out && (out.error_description || out.msg || out.message || out.error)) || "";
@@ -681,6 +691,14 @@
       this.vault = null; // dòng paper_vault (khóa đã bọc)
       this.dek = null; // khóa dữ liệu đã mở trên máy này
       try { this.session = JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch (e) { this.session = null; }
+      // Tab khác đăng nhập lại hoặc làm mới phiên: dùng phiên mới đó.
+      if (global.addEventListener) global.addEventListener("storage", (ev) => {
+        if (ev.key !== SESSION_KEY || !ev.newValue || !this.session) return;
+        try {
+          const s2 = JSON.parse(ev.newValue);
+          if (s2 && s2.email === this.session.email && s2.access_token) this.session = s2;
+        } catch (e) { /* bỏ qua */ }
+      });
     }
     redirectUrl() {
       return location.origin + location.pathname;
@@ -696,12 +714,35 @@
       };
       localStorage.setItem(SESSION_KEY, JSON.stringify(this.session));
     }
+    /* Đăng xuất hẳn (bấm Đăng xuất): xóa phiên và khóa đã lưu trên máy. */
     _clearSession() {
       this.session = null;
       this.me = null;
       this.dek = null;
       localStorage.removeItem(SESSION_KEY);
       keyDb.clear();
+    }
+    /* Phiên của tab này hết hạn: chỉ xóa phiên trong máy nếu đó đúng là phiên này,
+       để không đá văng tab khác vừa đăng nhập lại; giữ khóa nhóm đã lưu. */
+    _dropSession(dead) {
+      const stored = this._storedSession();
+      if (stored && dead && stored.refresh_token === dead.refresh_token) localStorage.removeItem(SESSION_KEY);
+      this.session = null;
+      this.me = null;
+      this.dek = null;
+    }
+    _storedSession() {
+      try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch (e) { return null; }
+    }
+    /* Tab khác (hoặc lần làm mới trước) đã có phiên mới hơn cho cùng email thì dùng luôn. */
+    _adoptStored() {
+      const stored = this._storedSession();
+      if (stored && stored.access_token && this.session && stored.email === this.session.email
+          && stored.refresh_token !== this.session.refresh_token && stored.expires_at >= this.session.expires_at) {
+        this.session = stored;
+        return true;
+      }
+      return false;
     }
     /* Link trong email (xác nhận, đặt lại mật khẩu) trả về #access_token=... */
     async consumeRedirect() {
@@ -725,9 +766,14 @@
       const headers = { apikey: this.key };
       if (body !== undefined) headers["Content-Type"] = "application/json";
       if (withToken && this.session) headers.Authorization = "Bearer " + this.session.access_token;
-      const res = await fetch(`${this.url}/auth/v1/${path}`, {
-        method, headers, body: body !== undefined ? JSON.stringify(body) : undefined,
-      });
+      let res;
+      try {
+        res = await fetch(`${this.url}/auth/v1/${path}`, {
+          method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: timeoutSignal(30000),
+        });
+      } catch (e) {
+        throw netError(e);
+      }
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new ValidationError(authMessage(out, res.status));
       return out;
@@ -756,32 +802,52 @@
     }
     async _ensureFresh(force) {
       if (!this.session) throw new ValidationError("Bạn cần đăng nhập.");
-      if (!force && this.session.expires_at - 60 > Date.now() / 1000) return;
-      // Nhiều yêu cầu cùng lúc chỉ làm mới phiên một lần (refresh token chỉ dùng được một lần).
+      const fresh = () => this.session && this.session.expires_at - 60 > Date.now() / 1000;
+      if (!force && fresh()) return;
+      // Nhiều yêu cầu, nhiều tab cùng lúc chỉ làm mới phiên một lần: refresh token dùng lại sẽ bị
+      // Supabase thu hồi cả phiên (đó là lý do app hay tự đăng xuất trước đây).
       if (this._refreshing) return this._refreshing;
-      const used = this.session.refresh_token;
-      this._refreshing = (async () => {
+      const run = async () => {
+        if (this._adoptStored() && fresh()) return;
+        const dead = this.session;
+        const used = dead.refresh_token;
         try {
           const out = await this._auth("POST", "token?grant_type=refresh_token", { refresh_token: used });
           this._setSession(out);
         } catch (e) {
-          if (this.session && this.session.refresh_token !== used) return; // phiên khác đã làm mới xong
-          this._clearSession();
+          if (e && e.network) throw e; // mạng chập chờn: giữ phiên, lần sau thử lại
+          if (this._adoptStored() && fresh()) return; // tab khác vừa làm mới xong
+          this._dropSession(dead);
           throw new ValidationError("Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.");
-        } finally {
-          this._refreshing = null;
         }
-      })();
+      };
+      const locks = global.navigator && global.navigator.locks;
+      this._refreshing = (locks && locks.request ? locks.request("paper-tracker-refresh", run) : run())
+        .finally(() => { this._refreshing = null; });
       return this._refreshing;
     }
-    async _rest(method, path, body, prefer, retried) {
+    async _rest(method, path, body, prefer, retried, attempt = 0) {
       await this._ensureFresh();
       const headers = { apikey: this.key, Authorization: "Bearer " + this.session.access_token };
       if (body !== undefined) headers["Content-Type"] = "application/json";
       if (prefer) headers.Prefer = prefer;
-      const res = await fetch(`${this.url}/rest/v1/${path}`, {
-        method, headers, body: body !== undefined ? JSON.stringify(body) : undefined,
-      });
+      let res;
+      try {
+        res = await fetch(`${this.url}/rest/v1/${path}`, {
+          method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: timeoutSignal(30000),
+        });
+      } catch (e) {
+        // Đọc dữ liệu thì tự thử lại khi mạng chập chờn; ghi thì báo để người dùng bấm lại.
+        if (method === "GET" && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          return this._rest(method, path, body, prefer, retried, attempt + 1);
+        }
+        throw netError(e);
+      }
+      if (res.status >= 500 && method === "GET" && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+        return this._rest(method, path, body, prefer, retried, attempt + 1);
+      }
       if (res.status === 401 && !retried) {
         await this._ensureFresh(true);
         return this._rest(method, path, body, prefer, true);

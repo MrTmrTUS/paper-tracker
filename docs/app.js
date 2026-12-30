@@ -1415,7 +1415,7 @@
       state.month = S.todayISO().slice(0, 7);
       state.chartFor = null;
       showView("main");
-      reload().catch(() => render());
+      safeReload();
       try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) { /* trình duyệt cũ */ }
     };
     $("#brandHome").addEventListener("click", goHome);
@@ -1441,7 +1441,7 @@
     applyCols();
     $("#btnUpload").addEventListener("click", uploadOne);
     $("#btnRequestReview").addEventListener("click", requestReview);
-    $("#btnKpiBack").addEventListener("click", () => { showView("main"); reload().catch(() => {}); });
+    $("#btnKpiBack").addEventListener("click", () => { showView("main"); safeReload(); });
     $("#btnKpiCsv").addEventListener("click", exportKpiCsv);
     $("#kpiForm").addEventListener("change", renderKpi);
     document.querySelectorAll("[data-kpi-range]").forEach((b) => b.addEventListener("click", () => setKpiRange(b.dataset.kpiRange)));
@@ -1456,7 +1456,7 @@
     $("#composeOwnersOnly").addEventListener("change", renderCompose);
     $("#composeAll").addEventListener("click", () => { const cloud = state.store.kind === "cloud"; composeState.people.forEach((p) => { if (!cloud || p.member) composeState.picked.add(p.email); }); renderCompose(); });
     $("#composeNone").addEventListener("click", () => { composeState.picked.clear(); renderCompose(); });
-    $("#btnLuckyBack").addEventListener("click", () => { showView("main"); reload().catch(() => {}); });
+    $("#btnLuckyBack").addEventListener("click", () => { showView("main"); safeReload(); });
     $("#luckyForm").addEventListener("submit", askLucky);
     $("#luckyForm").addEventListener("change", (e) => { if (e.target.name === "article") pickLuckyArticle(); else renderLucky(); });
     $("#btnLuckySave").addEventListener("click", saveLucky);
@@ -1584,8 +1584,29 @@
     $("#storageNote").textContent = `Dữ liệu dùng chung, đã mã hóa · ${ROLE_LABEL[myRole()] || "thành viên"}` + (isManager() ? "" : " · chỉ hiện bài được giao cho bạn");
     $("#tagline").title = $("#storageNote").textContent;
     try { state.members = await st.listMembers(); } catch (e) { state.members = null; }
-    await reload();
+    await safeReload();
     if (st.unreadable) toast(`${st.unreadable} bài không mở được bằng mật khẩu nhóm hiện tại.`, true);
+  }
+  /* Tải dữ liệu; lỗi thì hiện băng báo lỗi kèm nút Thử lại thay vì đứng im. Hết phiên thì về màn đăng nhập. */
+  async function safeReload() {
+    const alive = () => typeof document !== "undefined" && !!document;
+    try {
+      await reload();
+      if (alive()) $("#loadError").hidden = true;
+      return true;
+    } catch (err) {
+      if (!alive()) return false; // trang đã đóng
+      const st = state.store;
+      if (st && st.kind === "cloud" && !st.session) {
+        setAuthMode("signin");
+        showView("auth");
+        $("#authError").textContent = err.message || "Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.";
+        return false;
+      }
+      $("#loadErrorText").textContent = "Chưa tải được dữ liệu: " + (err.message || String(err));
+      $("#loadError").hidden = false;
+      return false;
+    }
   }
 
   let lockMode = "unlock";
@@ -2325,12 +2346,17 @@
     $("#groupPassForm").addEventListener("submit", changeGroupPass);
     $("#btnRetryAccess").addEventListener("click", enterCloud);
     $("#btnMembers").addEventListener("click", openAdmin);
-    $("#btnBackToList").addEventListener("click", () => { showView("main"); reload().catch(() => {}); });
+    $("#btnBackToList").addEventListener("click", () => { showView("main"); safeReload(); });
     $("#btnRefreshMembers").addEventListener("click", renderMembers);
     $("#memberForm").addEventListener("submit", addMember);
     $("#pwForm").addEventListener("submit", savePassword);
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && st.me && st.dek) reload().catch(() => {});
+      if (document.visibilityState === "visible" && st.me && st.dek && !$("#mainView").hidden) safeReload();
+    });
+    $("#btnReloadData").addEventListener("click", async () => {
+      const b = $("#btnReloadData");
+      b.disabled = true;
+      try { if (st.me && st.dek) await safeReload(); else await enterCloud(); } finally { b.disabled = false; }
     });
     if (S.isSecretKey(st.key)) {
       showView("auth");
@@ -2352,6 +2378,17 @@
       $("#pwDialog").showModal();
     }
   }
+
+  /* Lỗi không lường trước: báo cho người dùng thay vì im lặng. */
+  let lastErrAt = 0;
+  function reportError(err) {
+    const msg = (err && (err.message || err.reason && err.reason.message)) || "";
+    if (!msg || /ResizeObserver|AbortError|The user aborted/i.test(msg) || Date.now() - lastErrAt < 4000) return;
+    lastErrAt = Date.now();
+    try { toast("Có lỗi: " + msg + ". Nếu màn hình đứng, bấm F5 để tải lại.", true); } catch (e) { /* bỏ qua */ }
+  }
+  window.addEventListener("error", (e) => reportError(e.error || e));
+  window.addEventListener("unhandledrejection", (e) => reportError(e.reason));
 
   async function start() {
     bind();

@@ -207,6 +207,16 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   await auth(w, "signin", "namu@test.com", "matkhau123", () => shown(w, "#lockView"));
   assert.match($(w, "#lockTitle").textContent, /Nhập mật khẩu nhóm/);
   await lock(w, GROUP, null, () => shown(w, "#mainView") && rows(w) === 1);
+  // Mất mạng khi tải: hiện băng báo lỗi kèm Thử lại, không tự đăng xuất; có mạng lại thì bấm Thử lại.
+  const realFetch = w.fetch;
+  w.fetch = (u, o) => (String(u).includes("/rest/v1/paper_articles") ? Promise.reject(new TypeError("Failed to fetch")) : realFetch(u, o));
+  $(w, "#brandHome").click();
+  await waitFor(() => !$(w, "#loadError").hidden, "báo lỗi tải dữ liệu", 12000);
+  assert.match($(w, "#loadErrorText").textContent, /Không kết nối được tới Supabase/);
+  assert(shown(w, "#mainView") && w.localStorage.getItem("paper-tracker-session"), "vẫn đăng nhập khi mất mạng");
+  w.fetch = realFetch;
+  $(w, "#btnReloadData").click();
+  await waitFor(() => $(w, "#loadError").hidden && rows(w) === 1, "thử lại được");
 
   // 7b. Nhắc việc: giao b phụ trách, có vòng sửa hạn còn 2 ngày -> gợi ý -> gửi email thẳng từ app.
   const ld = (n) => { const d = new Date(); d.setDate(d.getDate() + n); const p = (x) => String(x).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
