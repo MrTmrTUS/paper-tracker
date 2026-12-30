@@ -1792,7 +1792,7 @@
     const rows = [];
     for (const p of list) {
       const open = kpiState.open.has(p.key);
-      rows.push(el("tr", { class: "kpi-row" + (open ? " open" : ""), tabindex: "0", onclick: () => { if (open) kpiState.open.delete(p.key); else kpiState.open.add(p.key); renderKpi(); } },
+      rows.push(el("tr", { class: "kpi-person" + (open ? " open" : ""), tabindex: "0", onclick: () => { if (open) kpiState.open.delete(p.key); else kpiState.open.add(p.key); renderKpi(); } },
         el("td", {}, el("div", { class: "t-main", text: p.name || p.email }), p.email && p.name !== p.email ? el("div", { class: "muted small", text: p.email }) : null),
         el("td", { class: "num", text: String(p.c.total) }),
         el("td", { class: "num", text: String(p.c.writing || "") }),

@@ -493,14 +493,14 @@ function submit(w, sel) {
   kf.elements.role.value = "any"; kf.dispatchEvent(new w.Event("change", { bubbles: true }));
   const kpiText = $(w, "#kpiRows").textContent;
   w.__kpi = kpiText;
-  assert(doc.querySelectorAll("#kpiRows .kpi-row").length >= 1, "có người trong bảng KPI: " + kpiText);
-  const firstRow = $(w, "#kpiRows .kpi-row");
+  assert(doc.querySelectorAll("#kpiRows .kpi-person").length >= 1, "có người trong bảng KPI: " + kpiText);
+  const firstRow = $(w, "#kpiRows .kpi-person");
   firstRow.click();
   assert($(w, "#kpiRows .kpi-detail"), "bấm người thì hiện từng bài");
   assert($(w, "#kpiRows .kpi-detail").textContent.length > 5);
   const personOpt = [...kf.elements.person.options].find((o) => o.value);
   kf.elements.person.value = personOpt.value; kf.dispatchEvent(new w.Event("change", { bubbles: true }));
-  assert.strictEqual(doc.querySelectorAll("#kpiRows .kpi-row").length <= 1, true, "lọc theo một người");
+  assert.strictEqual(doc.querySelectorAll("#kpiRows .kpi-person").length <= 1, true, "lọc theo một người");
   assert.match($(w, "#kpiTitle").textContent, /KPI của/);
   $(w, "#btnKpiCsv").click();
   assert((w.__downloads || []).some((n) => n.startsWith("kpi-nhan-su")), "xuất Excel KPI");

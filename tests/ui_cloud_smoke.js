@@ -398,7 +398,7 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   $(w, "#btnKpi").click();
   w.document.querySelector('[data-kpi-range="all"]').click();
   assert(!$(w, "#kpiView").hidden, "Quản trị mở được tab KPI");
-  assert(w.document.querySelectorAll("#kpiRows .kpi-row").length >= 1, "có người trong KPI: " + $(w, "#kpiRows").textContent);
+  assert(w.document.querySelectorAll("#kpiRows .kpi-person").length >= 1, "có người trong KPI: " + $(w, "#kpiRows").textContent);
   $(w, "#btnKpiBack").click();
   await waitFor(() => shown(w, "#mainView"), "về danh sách từ KPI");
   await waitFor(() => shown(w, "#mainView"), "về danh sách");
@@ -527,7 +527,7 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   // KPI: b có 1 lần gửi duyệt, 1 lần phải sửa lại.
   $(w, "#btnKpi").click();
   w.document.querySelector('[data-kpi-range="all"]').click();
-  const kb = [...w.document.querySelectorAll("#kpiRows .kpi-row")].find((r) => r.textContent.includes("Bạn B"));
+  const kb = [...w.document.querySelectorAll("#kpiRows .kpi-person")].find((r) => r.textContent.includes("Bạn B"));
   const cells = [...kb.querySelectorAll("td")].map((t) => t.textContent);
   assert.deepStrictEqual(cells.slice(-2), ["1", "1"], "KPI gửi duyệt / phải sửa: " + cells.join("|"));
   $(w, "#btnKpiBack").click();

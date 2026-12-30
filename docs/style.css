@@ -523,9 +523,9 @@ td, th { padding-left: 9px; padding-right: 9px; }
 @media (max-width: 800px) { .kpi-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .kpi-table td.strong { font-weight: 700; color: var(--ok); }
 .kpi-table td.bad, .kpi-detail td.bad { color: var(--bad); font-weight: 600; }
-.kpi-row { cursor: pointer; }
-.kpi-row td:first-child .t-main::before { content: "▸ "; color: var(--muted); }
-.kpi-row.open td:first-child .t-main::before { content: "▾ "; }
+.kpi-person { cursor: pointer; }
+.kpi-person td:first-child .t-main::before { content: "▸ "; color: var(--muted); }
+.kpi-person.open td:first-child .t-main::before { content: "▾ "; }
 .kpi-detail > td { background: var(--tint); padding: 6px 10px 10px 26px; }
 .kpi-detail table td { background: none; border-bottom: 1px dashed var(--line); padding: 6px 8px; white-space: normal; }
 .kpi-detail table tr { cursor: pointer; }
