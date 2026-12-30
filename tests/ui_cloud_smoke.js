@@ -321,6 +321,30 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   $(w, "#btnLogout").click();
   await waitFor(() => shown(w, "#authView"), "đăng xuất");
 
+  // 10a. Đăng nhập bằng Google: nút hiện khi Supabase bật Google; quay về là vào nhóm (vẫn cần mật khẩu nhóm).
+  storage = {}; idb = new IDBFactory();
+  w = await openPage();
+  await waitFor(() => !$(w, "#googleBox").hidden, "nút Đăng nhập bằng Google");
+  let went = "";
+  w.__paperNavigate = (u) => { went = u; };
+  $(w, "#btnGoogle").click();
+  const gu = new URL(went);
+  assert.strictEqual(gu.pathname, "/auth/v1/authorize");
+  assert.strictEqual(gu.searchParams.get("provider"), "google");
+  assert.strictEqual(gu.searchParams.get("redirect_to"), PAGE.split("#")[0]);
+  w.close();
+  const g = await (await fetch(`${MOCK}/__oauth?email=b@test.com`)).json();
+  storage = {}; idb = new IDBFactory();
+  w = await openPage("test-anon-key", `#access_token=${g.access_token}&refresh_token=${g.refresh_token}&expires_in=3600&token_type=bearer&provider_token=gtok`);
+  await waitFor(() => shown(w, "#lockView"), "vào bằng Google, hỏi mật khẩu nhóm");
+  assert(!$(w, "#pwDialog").open, "đăng nhập Google không bắt đặt mật khẩu");
+  assert(!w.location.hash.includes("access_token"), "xóa token khỏi địa chỉ");
+  await lock(w, GROUP2, null, () => shown(w, "#mainView") && rows(w) === 1);
+  w.close();
+  storage = {}; idb = new IDBFactory();
+  w = await openPage("test-anon-key", "?error=access_denied&error_description=User+cancelled");
+  await waitFor(() => /hủy đăng nhập bằng Google/.test($(w, "#authError").textContent), "hủy đăng nhập Google");
+
   // 10. Người lạ đăng nhập được nhưng không thấy gì.
   await auth(w, "signup", "la@test.com", "matkhau789");
   await confirmEmail("la@test.com");

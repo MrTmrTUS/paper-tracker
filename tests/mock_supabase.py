@@ -82,6 +82,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(404, {})
             users.setdefault(q["email"], {"password": None})["confirmed"] = True
             return self.send(200, issue(q["email"]))
+        if u.path == "/__oauth":  # giả lập Google trả về sau khi người dùng chọn tài khoản
+            users.setdefault(q["email"], {"password": None})["confirmed"] = True
+            return self.send(200, issue(q["email"]))
         if u.path == "/__confirm":
             users[q["email"]]["confirmed"] = True
             return self.send(200, {})
@@ -137,6 +140,8 @@ class H(BaseHTTPRequestHandler):
         return self.send(404, {"message": "not found"})
 
     def auth(self, method, path, q):
+        if path == "settings":
+            return self.send(200, {"external": {"google": True, "email": True}, "disable_signup": False})
         if path == "signup":
             b = self.body()
             if b["email"] in users:

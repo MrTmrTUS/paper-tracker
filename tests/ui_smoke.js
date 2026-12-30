@@ -212,6 +212,8 @@ function submit(w, sel) {
   assert.strictEqual(staffRows().length, 2, "2 người tham gia");
   assert.match(staffRows()[0].textContent, /^Namu.*1.*1.*700\.000 đ$/);
   assert.match($(w, "#staffSummary").textContent, /2 người · tổng 700\.000 đ/);
+  assert.strictEqual($(w, "#sStaff").textContent, "700.000 đ", "thẻ Chi nhân sự ở trang chính");
+  assert.match($(w, "#sStaffNote").textContent, /bài đã chấp nhận: 700\.000 đ/);
   assert.match(doc.querySelector("#staffRows tr.staff-total").textContent, /Tổng700\.000 đ/);
   const det = staffRows()[0].nextElementSibling;
   assert(det.hidden);

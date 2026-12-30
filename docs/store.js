@@ -424,6 +424,7 @@
       bonus: sum("bonus_amount"),
       bonus_earned: arts.filter((a) => ACCEPTED.has(a.status)).reduce((s, a) => s + (Number(a.bonus_amount) || 0), 0),
       personnel: arts.reduce((s, a) => s + personnelCost(a), 0),
+      personnel_earned: arts.filter((a) => ACCEPTED.has(a.status)).reduce((s, a) => s + personnelCost(a), 0),
       tax: sum("tax_amount"),
       net: arts.reduce((s, a) => s + netAmount(a), 0),
       net_earned: arts.filter((a) => ACCEPTED.has(a.status)).reduce((s, a) => s + netAmount(a), 0),
@@ -653,6 +654,13 @@
   const SESSION_KEY = "paper-tracker-session";
   /* Giới hạn thời gian chờ mỗi yêu cầu, để app không đứng im khi mạng hoặc Supabase chậm. */
   const timeoutSignal = (ms) => (global.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
+  function oauthMessage(raw) {
+    const t = String(raw || "").replace(/\+/g, " ");
+    if (/access_denied|cancel/i.test(t)) return "Bạn đã hủy đăng nhập bằng Google.";
+    if (/not enabled|unsupported provider/i.test(t)) return "Nhóm chưa bật đăng nhập bằng Google. Nhờ quản trị bật, hoặc đăng nhập bằng email và mật khẩu.";
+    if (/signups? not allowed/i.test(t)) return "Email Google này chưa có tài khoản và nhóm đang tắt tự tạo tài khoản. Nhờ quản trị gửi lời mời trước.";
+    return "Đăng nhập không thành công: " + t.slice(0, 200);
+  }
   function netError(e) {
     const timeout = e && (e.name === "TimeoutError" || e.name === "AbortError");
     const err = new ValidationError(timeout
@@ -747,10 +755,16 @@
     /* Link trong email (xác nhận, đặt lại mật khẩu) trả về #access_token=... */
     async consumeRedirect() {
       const h = location.hash.replace(/^#/, "");
+      const q = new URLSearchParams(location.search);
+      // Đăng nhập Google bị hủy / lỗi: Supabase có thể trả lỗi ở phần ?query.
+      if (q.get("error_description") || q.get("error")) {
+        history.replaceState(null, "", location.pathname);
+        return { error: oauthMessage(q.get("error_description") || q.get("error")) };
+      }
       if (!h.includes("access_token=") && !h.includes("error")) return null;
       const p = new URLSearchParams(h);
       history.replaceState(null, "", location.pathname + location.search);
-      if (p.get("error_description")) return { error: p.get("error_description") };
+      if (p.get("error_description") || p.get("error")) return { error: oauthMessage(p.get("error_description") || p.get("error")) };
       this._setSession({
         access_token: p.get("access_token"), refresh_token: p.get("refresh_token"),
         expires_in: p.get("expires_in"), expires_at: p.get("expires_at"),
@@ -777,6 +791,19 @@
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new ValidationError(authMessage(out, res.status));
       return out;
+    }
+    /* Đăng nhập bằng Google: Supabase đã bật Google chưa (đọc cấu hình công khai). */
+    async googleEnabled() {
+      try {
+        const res = await fetch(`${this.url}/auth/v1/settings`, { headers: { apikey: this.key }, signal: timeoutSignal(10000) });
+        const out = await res.json();
+        return !!(out && out.external && out.external.google);
+      } catch (e) {
+        return false;
+      }
+    }
+    googleSignInUrl() {
+      return `${this.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(this.redirectUrl())}`;
     }
     async signIn(email, password) {
       const out = await this._auth("POST", "token?grant_type=password", { email: email.trim(), password });

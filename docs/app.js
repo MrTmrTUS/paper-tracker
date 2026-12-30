@@ -166,6 +166,9 @@
     $("#sFees").textContent = fmtMoney(st.fees);
     $("#sBonus").textContent = fmtMoney(st.bonus_earned);
     $("#sBonusNote").textContent = st.bonus ? `đã đạt / dự kiến ${fmtMoney(st.bonus)}` : "";
+    $("#sStaff").textContent = fmtMoney(st.personnel);
+    $("#sStaffNote").textContent = st.personnel
+      ? `người viết và người tham gia; bài đã chấp nhận: ${fmtMoney(st.personnel_earned)}` : "";
     $("#sNet").textContent = fmtSigned(st.net_earned);
     $("#sNet").classList.toggle("neg", st.net_earned < 0);
     $("#sNetNote").textContent = st.total ? `bài đã chấp nhận; tính cả bài: ${fmtSigned(st.net)}` : "";
@@ -2176,6 +2179,7 @@
       "Mời bạn vào nhóm quản lý bài báo Keel & Needle.",
       `Link: ${url}`,
       `Bạn đăng nhập bằng email ${email || "đã được thêm vào nhóm"}: bấm link trong email mời, hoặc mở link trên và bấm “Tạo tài khoản”.`,
+      "Có tài khoản Google cùng email này thì bấm “Đăng nhập bằng Google” cho nhanh, không cần tạo mật khẩu.",
       "Mật khẩu nhóm mình sẽ gửi riêng.",
     ].join("\n");
   }
@@ -2338,6 +2342,12 @@
   async function startCloud() {
     const st = state.store;
     $("#authForm").addEventListener("submit", submitAuth);
+    $("#btnGoogle").addEventListener("click", () => {
+      $("#btnGoogle").disabled = true;
+      $("#authOk").textContent = "Đang chuyển sang Google…";
+      (window.__paperNavigate || ((u) => location.assign(u)))(st.googleSignInUrl());
+    });
+    st.googleEnabled().then((on) => { try { $("#googleBox").hidden = !on; } catch (e) { /* trang đã đóng */ } });
     document.querySelectorAll("[data-auth-mode]").forEach((b) => b.addEventListener("click", () => setAuthMode(b.dataset.authMode)));
     $("#btnLogout").addEventListener("click", logout);
     $("#btnLogout2").addEventListener("click", logout);

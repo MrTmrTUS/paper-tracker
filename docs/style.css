@@ -637,3 +637,10 @@ td, th { padding-left: 9px; padding-right: 9px; }
 /* Băng báo lỗi tải dữ liệu */
 .load-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 10px; background: #F8E1DE; color: #8A2A1E; border: 1px solid #EBC4BE; font-weight: 500; }
 .load-error[hidden] { display: none; }
+
+/* Đăng nhập bằng Google */
+.google-box { display: grid; gap: 8px; }
+.or-line { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.or-line::before, .or-line::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.google-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; background: #fff; color: #1F1F1F; border: 1px solid #DADCE0; font-weight: 500; }
+.google-btn:hover { background: #F8F9FA; }

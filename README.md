@@ -86,6 +86,17 @@ Mỗi bài có các **mốc**: ngày có ý tưởng, bắt đầu viết, dự 
 
 Khung **Việc sắp tới** ở đầu trang liệt kê các hạn còn mở trong 30 ngày (xong bản thảo, nộp bài, nộp bản sửa), hạn quá hạn hiện đỏ; bấm vào để mở bài. Cột trạng thái trong bảng cũng ghi hạn gần nhất của từng bài.
 
+### Đăng nhập bằng Google
+
+Trang đăng nhập có nút **Đăng nhập bằng Google** khi Supabase đã bật Google. Người được mời bấm nút, chọn tài khoản Google **cùng email được mời** là vào nhóm (vẫn cần mật khẩu nhóm như mọi người). Google khác email thì đăng nhập được nhưng không thấy dữ liệu, vì chỉ email có trong danh sách thành viên mới xem được.
+
+Bật Google (Quản trị làm một lần):
+
+1. **Google Cloud:** vào [console.cloud.google.com](https://console.cloud.google.com), tạo một project (vd `keel-needle`). Mở **Google Auth Platform** → **Branding**: đặt tên app, email hỗ trợ. **Audience**: chọn **External**, rồi bấm **Publish app** để ai có tài khoản Google cũng đăng nhập được. **Data Access**: thêm `openid` (email, profile có sẵn).
+2. **Clients** → **Create client** → loại **Web application**. *Authorized JavaScript origins*: `https://mrtmrtus.github.io`. *Authorized redirect URIs*: dán địa chỉ callback chép từ Supabase (dạng `https://<mã-dự-án>.supabase.co/auth/v1/callback`). Bấm **Create**, chép **Client ID** và **Client secret**.
+3. **Supabase:** Authentication → **Sign In / Providers** → **Google** → bật, dán Client ID và Client secret → **Save**. Client secret giữ riêng, không gửi cho ai.
+4. Supabase → Authentication → **URL Configuration**: *Site URL* là `https://mrtmrtus.github.io/paper-tracker/`, và *Redirect URLs* có địa chỉ này.
+
 ### Bản thảo, revision và gửi duyệt
 
 Có ở bản dùng chung. Cần chạy lại `supabase/setup.sql` (bản mới) một lần: tệp tạo thêm bảng `paper_files`, `paper_reviews` và kho file riêng tư `paper-files` trên Supabase Storage.
