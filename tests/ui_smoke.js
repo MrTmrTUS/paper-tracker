@@ -447,6 +447,43 @@ function submit(w, sel) {
   await new Promise((r) => setTimeout(r, 50));
   assert.match($(w, "#luckyError").textContent, /cần bản dùng chung/);
   $(w, "#btnLuckyBack").click();
+
+  // Biểu đồ 12 tháng trượt được, xem được sang năm sau.
+  await tick(w, 200);
+  const cells = () => [...doc.querySelectorAll("#yearGrid .month-cell")];
+  assert.strictEqual(cells().length, 12);
+  assert(cells().some((c) => c.classList.contains("current")), "tháng đang xem nằm trong biểu đồ");
+  const nextYear = String(Number(thisMonth.slice(0, 4)) + 1);
+  for (let i = 0; i < 12; i++) $(w, "#chartNext").click();
+  assert.match($(w, "#yearTitle").textContent, new RegExp(nextYear), "trượt được sang năm sau");
+  assert(cells().some((c) => c.title.includes("/" + nextYear)), "có ô tháng của năm sau");
+  const sl = $(w, "#chartSlider");
+  sl.value = sl.min; sl.dispatchEvent(new w.Event("input", { bubbles: true }));
+  assert($(w, "#chartPrev").disabled, "về đầu thì nút lùi tắt");
+  $(w, "#chartNow").click();
+  assert(cells().some((c) => c.classList.contains("current")), "nút về tháng đang xem");
+
+  // KPI nhân sự: đếm bài theo người phụ trách / tham gia.
+  $(w, "#btnKpi").click();
+  assert(!$(w, "#kpiView").hidden, "mở tab KPI");
+  const kf = $(w, "#kpiForm");
+  doc.querySelector('[data-kpi-range="all"]').click();
+  kf.elements.role.value = "any"; kf.dispatchEvent(new w.Event("change", { bubbles: true }));
+  const kpiText = $(w, "#kpiRows").textContent;
+  w.__kpi = kpiText;
+  assert(doc.querySelectorAll("#kpiRows .kpi-row").length >= 1, "có người trong bảng KPI: " + kpiText);
+  const firstRow = $(w, "#kpiRows .kpi-row");
+  firstRow.click();
+  assert($(w, "#kpiRows .kpi-detail"), "bấm người thì hiện từng bài");
+  assert($(w, "#kpiRows .kpi-detail").textContent.length > 5);
+  const personOpt = [...kf.elements.person.options].find((o) => o.value);
+  kf.elements.person.value = personOpt.value; kf.dispatchEvent(new w.Event("change", { bubbles: true }));
+  assert.strictEqual(doc.querySelectorAll("#kpiRows .kpi-row").length <= 1, true, "lọc theo một người");
+  assert.match($(w, "#kpiTitle").textContent, /KPI của/);
+  $(w, "#btnKpiCsv").click();
+  assert((w.__downloads || []).some((n) => n.startsWith("kpi-nhan-su")), "xuất Excel KPI");
+  console.log("KPI rows:", kpiText.slice(0, 200));
+  $(w, "#btnKpiBack").click();
   console.log(`UI smoke (${mode}): OK`);
   w.close();
 })().catch((e) => { console.error(e); process.exit(1); });

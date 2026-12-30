@@ -27,6 +27,7 @@
         <button class="btn link" id="btnMembers" hidden>Quản trị</button>
         <button class="btn link" id="btnLogout">Đăng xuất</button>
       </span>
+      <button class="btn on-dark manager-only" id="btnKpi" title="Đánh giá KPI nhân sự: mỗi người phụ trách, tham gia bao nhiêu bài, tình trạng đến đâu">KPI nhân sự</button>
       <button class="btn on-dark manager-only" id="btnLucky" title="Xem ngày đẹp nộp bài theo tuổi tác giả đứng đầu (Gemini tư vấn)">Ngày đẹp</button>
       <button class="btn on-dark" id="btnJournal" title="Tra tạp chí theo tên hoặc ISSN: thông tin, phí APC, quy định tác giả, template">Tra tạp chí</button>
       <details class="menu" id="dataMenu">
@@ -133,10 +134,16 @@
     <section class="mid">
       <section class="card year">
         <div class="card-head">
-          <h2 id="yearTitle">Năm</h2>
-          <span class="muted small">Số bài đã nộp / mục tiêu từng tháng. Bấm vào tháng để xem.</span>
+          <h2 id="yearTitle">12 tháng</h2>
+          <div class="chart-nav">
+            <button type="button" class="icon-btn" id="chartPrev" aria-label="Lùi một tháng">‹</button>
+            <button type="button" class="btn link small" id="chartNow">Về tháng đang xem</button>
+            <button type="button" class="icon-btn" id="chartNext" aria-label="Tới một tháng">›</button>
+          </div>
         </div>
         <div class="year-grid" id="yearGrid"></div>
+        <input type="range" class="chart-slider" id="chartSlider" min="0" max="0" step="1" aria-label="Kéo để xem các tháng khác">
+        <p class="muted small chart-hint">Số bài đã nộp / mục tiêu từng tháng. Kéo thanh trượt hoặc bấm ‹ › để xem tháng khác, bấm vào tháng để xem bài.</p>
       </section>
 
       <section class="card due" id="dueCard">
@@ -464,6 +471,52 @@
         <button type="submit" class="btn ghost">Đổi mật khẩu nhóm</button>
         <p class="form-error" id="groupPassError" role="alert"></p>
       </form>
+    </section>
+  </section>
+
+  <section class="wrap" id="kpiView" hidden>
+    <div class="monthbar">
+      <div class="month-nav">
+        <button class="btn ghost" id="btnKpiBack">‹ Về danh sách bài</button>
+        <h2>KPI nhân sự</h2>
+      </div>
+      <button class="btn ghost" id="btnKpiCsv">Xuất Excel</button>
+    </div>
+
+    <section class="card">
+      <form class="kpi-filters" id="kpiForm" novalidate>
+        <label>Nhân sự<select name="person"><option value="">Tất cả</option></select></label>
+        <label>Vai trò<select name="role">
+          <option value="owner">Phụ trách viết</option>
+          <option value="any">Phụ trách hoặc tham gia</option>
+          <option value="participant">Chỉ tham gia</option>
+        </select></label>
+        <label>Từ tháng<input name="from" type="month"></label>
+        <label>Đến tháng<input name="to" type="month"></label>
+        <div class="kpi-quick">
+          <button type="button" class="btn link small" data-kpi-range="year">Năm nay</button>
+          <button type="button" class="btn link small" data-kpi-range="6m">6 tháng gần đây</button>
+          <button type="button" class="btn link small" data-kpi-range="all">Tất cả</button>
+        </div>
+      </form>
+      <p class="muted small">Tính theo tháng mục tiêu của bài. Đúng hạn: bài có ngày dự kiến (xong bản thảo, nộp, nộp bản sửa) và đã làm xong không trễ hơn ngày dự kiến.</p>
+    </section>
+
+    <section class="kpi-cards" id="kpiCards"></section>
+
+    <section class="card">
+      <div class="card-head"><h2 id="kpiTitle">Theo nhân sự</h2><span class="muted small" id="kpiSummary"></span></div>
+      <div class="table-wrap">
+        <table class="kpi-table">
+          <thead><tr>
+            <th>Nhân sự</th><th class="num">Số bài</th><th class="num">Ý tưởng / đang viết</th><th class="num">Đã nộp, chờ / phản biện</th>
+            <th class="num">Cần sửa</th><th class="num">Chấp nhận / đăng</th><th class="num">Từ chối</th><th class="num">Q1 / Q2</th>
+            <th class="num">Quá hạn</th><th class="num">Đúng hạn</th>
+          </tr></thead>
+          <tbody id="kpiRows"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="kpiEmpty" hidden>Chưa có bài nào trong khoảng này. Chọn người phụ trách ở mục Tiến độ của từng bài để tính KPI.</p>
     </section>
   </section>
 

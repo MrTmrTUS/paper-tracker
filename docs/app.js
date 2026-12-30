@@ -442,14 +442,38 @@
     }));
   }
 
+  /* Biểu đồ 12 tháng trượt được: state.chartStart là tháng đầu cửa sổ. */
+  const monthIdx = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5)) - 1;
+  const idxMonth = (i) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+  function chartRange() {
+    const months = [...state.articles.map((a) => a.goal_month), ...Object.keys(state.goals || {}), S.todayISO().slice(0, 7), state.month].filter(Boolean);
+    const lo = Math.min(...months.map(monthIdx), monthIdx(S.todayISO().slice(0, 7)) - 24);
+    const hi = Math.max(...months.map(monthIdx), monthIdx(S.todayISO().slice(0, 7)) + 12);
+    return { lo, hi: Math.max(lo, hi - 11) };
+  }
   function renderYear() {
-    const year = state.month.slice(0, 4);
-    $("#yearTitle").textContent = `Năm ${year}`;
+    const { lo, hi } = chartRange();
+    let start = state.chartStart ? monthIdx(state.chartStart) : monthIdx(state.month) - 8;
+    const sel = monthIdx(state.month);
+    if (state.chartFor !== state.month) { // vừa đổi tháng đang xem: kéo cửa sổ tới tháng đó
+      if (sel < start || sel > start + 11) start = sel - 8;
+      state.chartFor = state.month;
+    }
+    start = Math.min(Math.max(start, lo), hi);
+    state.chartStart = idxMonth(start);
+    const slider = $("#chartSlider");
+    slider.min = String(lo); slider.max = String(hi); slider.value = String(start);
+    $("#chartPrev").disabled = start <= lo;
+    $("#chartNext").disabled = start >= hi;
+    const first = idxMonth(start), last = idxMonth(start + 11);
+    $("#yearTitle").textContent = `T${Number(first.slice(5))}/${first.slice(0, 4)} – T${Number(last.slice(5))}/${last.slice(0, 4)}`;
     const grid = $("#yearGrid");
     // Đường lưới ngang nét đứt để ước lượng chiều cao cột.
     grid.replaceChildren(el("div", { class: "y-lines", "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("i"), el("i")));
-    for (let m = 1; m <= 12; m++) {
-      const key = `${year}-${String(m).padStart(2, "0")}`;
+    for (let i = 0; i < 12; i++) {
+      const key = idxMonth(start + i);
+      const m = Number(key.slice(5));
+      const newYear = i === 0 || m === 1;
       const arts = state.articles.filter((a) => a.goal_month === key);
       const target = state.goals[key]?.target_count || 0;
       const t = S.totals(arts, target);
@@ -459,11 +483,12 @@
       grid.append(
         el("button", {
           class: "month-cell" + (key === state.month ? " current" : ""),
-          title: `Tháng ${m}: ${t.submitted} bài đã nộp${target ? " / mục tiêu " + target : ""}`,
+          title: `Tháng ${m}/${key.slice(0, 4)}: ${t.submitted} bài đã nộp${target ? " / mục tiêu " + target : ""}`,
           onclick: () => { state.month = key; state.view = "month"; render(); },
         },
         el("div", { class: "mini-bar" }, fill),
         el("span", { class: "mc-label", text: "T" + m }),
+        el("span", { class: "mc-year" + (newYear ? "" : " blank"), text: newYear ? key.slice(0, 4) : "·" }),
         el("span", { class: "mc-num", text: target ? `${t.submitted}/${target}` : String(t.submitted || "–") }))
       );
     }
@@ -1094,6 +1119,16 @@
 
     $("#btnJournal").addEventListener("click", () => openJournal(false));
     $("#btnLucky").addEventListener("click", openLucky);
+    $("#btnKpi").addEventListener("click", openKpi);
+    $("#btnKpiBack").addEventListener("click", () => { showView("main"); reload().catch(() => {}); });
+    $("#btnKpiCsv").addEventListener("click", exportKpiCsv);
+    $("#kpiForm").addEventListener("change", renderKpi);
+    document.querySelectorAll("[data-kpi-range]").forEach((b) => b.addEventListener("click", () => setKpiRange(b.dataset.kpiRange)));
+    const moveChart = (i) => { state.chartStart = idxMonth(i); renderYear(); };
+    $("#chartPrev").addEventListener("click", () => moveChart(monthIdx(state.chartStart) - 1));
+    $("#chartNext").addEventListener("click", () => moveChart(monthIdx(state.chartStart) + 1));
+    $("#chartNow").addEventListener("click", () => moveChart(monthIdx(state.month) - 8));
+    $("#chartSlider").addEventListener("input", (e) => moveChart(Number(e.target.value)));
     $("#btnCompose").addEventListener("click", openCompose);
     $("#composeForm").addEventListener("submit", sendCompose);
     $("#composeForm").addEventListener("input", (e) => { if (e.target.name === "subject" || e.target.name === "body") updateCompose(); });
@@ -1141,6 +1176,7 @@
     $("#mainView").hidden = name !== "main";
     $("#adminView").hidden = name !== "admin";
     $("#luckyView").hidden = name !== "lucky";
+    $("#kpiView").hidden = name !== "kpi";
     document.body.classList.toggle("locked", name !== "main");
     const st = state.store;
     $("#userChip").hidden = !(st && st.kind === "cloud" && st.session && name !== "auth");
@@ -1436,6 +1472,151 @@
     } finally {
       btn.disabled = composeState.picked.size === 0;
     }
+  }
+
+  /* ---------------- KPI nhân sự ---------------- */
+  const KPI_GROUPS = [
+    ["writing", "Ý tưởng / đang viết", ["y_tuong", "dang_viet"]],
+    ["waiting", "Đã nộp, chờ / phản biện", ["da_nop", "phan_bien", "da_nop_sua"]],
+    ["revise", "Cần sửa", ["sua_bai"]],
+    ["accepted", "Chấp nhận / đăng", ["chap_nhan", "da_dang"]],
+    ["rejected", "Từ chối", ["tu_choi"]],
+  ];
+  const groupOf = (st) => (KPI_GROUPS.find((g) => g[2].includes(st)) || KPI_GROUPS[0])[0];
+  /* Mốc có hạn đã làm xong: đúng hạn nếu ngày làm xong không trễ hơn ngày dự kiến. */
+  function timeliness(a) {
+    const p = a.progress || {};
+    const done = [], late = [];
+    const check = (due, at) => { if (due && at) (at <= due ? done : late).push(1); };
+    check(p.draft_due, p.draft_done);
+    check(p.submit_plan, a.submit_date);
+    for (const r of p.revisions || []) check(r.due, r.submitted);
+    return { ontime: done.length, late: late.length };
+  }
+  function kpiPeople(arts, role) {
+    const by = new Map();
+    const add = (email, name, a, how) => {
+      const key = email ? "e:" + String(email).toLowerCase() : name ? "n:" + normName(name) : "";
+      if (!key) return;
+      const p = by.get(key) || { key, email: email ? String(email).toLowerCase() : "", name: name || email, arts: new Map() };
+      if (!p.arts.has(a.id)) p.arts.set(a.id, { a, how: new Set() });
+      p.arts.get(a.id).how.add(how);
+      by.set(key, p);
+    };
+    for (const a of arts) {
+      const prog = a.progress || {};
+      if (role !== "participant" && (prog.owner_email || prog.owner_name)) add(prog.owner_email, prog.owner_name, a, "phụ trách");
+      if (role !== "owner") for (const p of a.participants || []) add(p.email, p.name, a, p.role || "tham gia");
+    }
+    const today = S.todayISO();
+    return [...by.values()].map((p) => {
+      const items = [...p.arts.values()];
+      const c = { total: items.length, writing: 0, waiting: 0, revise: 0, accepted: 0, rejected: 0, top: 0, overdue: 0, ontime: 0, late: 0 };
+      for (const { a } of items) {
+        c[groupOf(a.status)]++;
+        const r = S.rankShown(a);
+        if (r === "q1" || r === "q2") c.top++;
+        if (S.openDeadlines(a).some((d) => d.date < today)) c.overdue++;
+        const t = timeliness(a);
+        c.ontime += t.ontime; c.late += t.late;
+      }
+      return { ...p, items, c };
+    }).sort((x, y) => y.c.total - x.c.total || y.c.accepted - x.c.accepted || String(x.name).localeCompare(String(y.name), "vi"));
+  }
+  const kpiState = { open: new Set() };
+  function kpiScope() {
+    const f = $("#kpiForm");
+    const from = f.elements.from.value, to = f.elements.to.value;
+    return state.articles.filter((a) => (!from || a.goal_month >= from) && (!to || a.goal_month <= to));
+  }
+  function renderKpi() {
+    const f = $("#kpiForm");
+    const role = f.elements.role.value;
+    const all = kpiPeople(kpiScope(), role);
+    // Danh sách người để lọc: thành viên nhóm + người có trong bài.
+    const sel = f.elements.person, keep = sel.value;
+    const opts = new Map();
+    for (const m of state.members || []) opts.set("e:" + m.email, m.name || m.email);
+    for (const p of kpiPeople(state.articles, "any")) if (!opts.has(p.key)) opts.set(p.key, p.name);
+    sel.replaceChildren(el("option", { value: "", text: "Tất cả" }), ...[...opts].sort((x, y) => String(x[1]).localeCompare(String(y[1]), "vi")).map(([k, n]) => el("option", { value: k, text: n })));
+    sel.value = opts.has(keep) ? keep : "";
+    const list = sel.value ? all.filter((p) => p.key === sel.value) : all;
+    if (sel.value && !list.length) kpiState.open.add(sel.value);
+    // Thẻ tổng.
+    const sum = (k) => list.reduce((s, p) => s + p.c[k], 0);
+    const uniq = new Set(list.flatMap((p) => p.items.map((x) => x.a.id)));
+    const ontime = sum("ontime"), late = sum("late");
+    const card = (label, value, note) => el("article", { class: "card stat" }, el("h3", { text: label }), el("p", { class: "stat-num", text: String(value) }), note ? el("p", { class: "muted small", text: note }) : null);
+    $("#kpiCards").replaceChildren(
+      card(sel.value ? "Số bài" : "Số bài (không trùng)", uniq.size, sel.value ? "" : `${list.length} nhân sự`),
+      card("Đang viết", sum("writing"), ""),
+      card("Đã nộp, đang chờ", sum("waiting") + sum("revise"), sum("revise") ? `${sum("revise")} bài cần sửa` : ""),
+      card("Chấp nhận / đăng", sum("accepted"), sum("rejected") ? `${sum("rejected")} bài bị từ chối` : ""),
+      card("Đúng hạn", ontime + late ? Math.round((ontime * 100) / (ontime + late)) + "%" : "—", ontime + late ? `${ontime}/${ontime + late} mốc có hạn` : "chưa có mốc nào để tính"),
+    );
+    $("#kpiTitle").textContent = sel.value ? `KPI của ${(list[0] && list[0].name) || opts.get(sel.value)}` : "Theo nhân sự";
+    $("#kpiSummary").textContent = list.length ? `${list.length} người · bấm một người để xem từng bài` : "";
+    $("#kpiEmpty").hidden = list.length > 0;
+    const pct = (p) => (p.c.ontime + p.c.late ? Math.round((p.c.ontime * 100) / (p.c.ontime + p.c.late)) + "%" : "—");
+    const rows = [];
+    for (const p of list) {
+      const open = kpiState.open.has(p.key);
+      rows.push(el("tr", { class: "kpi-row" + (open ? " open" : ""), tabindex: "0", onclick: () => { if (open) kpiState.open.delete(p.key); else kpiState.open.add(p.key); renderKpi(); } },
+        el("td", {}, el("div", { class: "t-main", text: p.name || p.email }), p.email && p.name !== p.email ? el("div", { class: "muted small", text: p.email }) : null),
+        el("td", { class: "num", text: String(p.c.total) }),
+        el("td", { class: "num", text: String(p.c.writing || "") }),
+        el("td", { class: "num", text: String(p.c.waiting || "") }),
+        el("td", { class: "num", text: String(p.c.revise || "") }),
+        el("td", { class: "num strong", text: String(p.c.accepted || "") }),
+        el("td", { class: "num", text: String(p.c.rejected || "") }),
+        el("td", { class: "num", text: String(p.c.top || "") }),
+        el("td", { class: "num" + (p.c.overdue ? " bad" : ""), text: String(p.c.overdue || "") }),
+        el("td", { class: "num", text: pct(p) })));
+      if (open) {
+        rows.push(el("tr", { class: "kpi-detail" }, el("td", { colspan: "10" }, el("table", {}, el("tbody", {}, ...p.items
+          .sort((x, y) => y.a.goal_month.localeCompare(x.a.goal_month))
+          .map(({ a, how }) => {
+            const d = nextDeadline(a);
+            const r = S.rankShown(a);
+            const n = d ? S.daysBetween(S.todayISO(), d.date) : null;
+            return el("tr", { onclick: (e) => { e.stopPropagation(); showView("main"); openArticle(a); } },
+              el("td", {}, el("div", { class: "t-main", text: a.title }), el("div", { class: "muted small", text: [a.journal_name, "Tháng " + monthLabel(a.goal_month), [...how].join(", ")].filter(Boolean).join(" · ") })),
+              el("td", {}, r ? el("span", { class: `rank r-${r}${a.journal_rank ? "" : " guess"}`, text: S.RANK_LABEL[r] }) : ""),
+              el("td", {}, el("span", { class: `pill s-${a.status}`, text: STATUS_LABEL[a.status] || a.status })),
+              el("td", { class: "small" + (n !== null && n < 0 ? " bad" : ""), text: d ? `${d.label}: ${fmtDate(d.date)} (${relDays(n).toLowerCase()})` : "" }));
+          }))))));
+      }
+    }
+    $("#kpiRows").replaceChildren(...rows);
+  }
+  function setKpiRange(kind) {
+    const f = $("#kpiForm");
+    const now = S.todayISO().slice(0, 7);
+    if (kind === "year") { f.elements.from.value = now.slice(0, 4) + "-01"; f.elements.to.value = now.slice(0, 4) + "-12"; }
+    if (kind === "6m") { f.elements.from.value = shiftMonth(now, -5); f.elements.to.value = now; }
+    if (kind === "all") { f.elements.from.value = ""; f.elements.to.value = ""; }
+    renderKpi();
+  }
+  function openKpi() {
+    const f = $("#kpiForm");
+    if (!f.elements.from.value && !f.elements.to.value && !f.dataset.init) { f.dataset.init = "1"; setKpiRange("year"); }
+    showView("kpi");
+    renderKpi();
+  }
+  function exportKpiCsv() {
+    const f = $("#kpiForm");
+    const list = kpiPeople(kpiScope(), f.elements.role.value).filter((p) => !f.elements.person.value || p.key === f.elements.person.value);
+    const esc = (v) => { let s = String(v ?? ""); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const lines = [["Nhân sự", "Email", "Số bài", "Ý tưởng / đang viết", "Đã nộp, chờ / phản biện", "Cần sửa", "Chấp nhận / đăng", "Từ chối", "Q1 / Q2", "Quá hạn", "Mốc đúng hạn", "Mốc trễ hạn"].map(esc).join(",")];
+    for (const p of list) lines.push([p.name, p.email, p.c.total, p.c.writing, p.c.waiting, p.c.revise, p.c.accepted, p.c.rejected, p.c.top, p.c.overdue, p.c.ontime, p.c.late].map(esc).join(","));
+    lines.push("");
+    lines.push(["Nhân sự", "Vai trò trong bài", "Bài", "Hạng", "Trạng thái", "Tháng mục tiêu", "Hạn gần nhất"].map(esc).join(","));
+    for (const p of list) for (const { a, how } of p.items) {
+      const d = nextDeadline(a);
+      lines.push([p.name, [...how].join(", "), a.title, S.RANK_LABEL[S.rankShown(a)] || "", STATUS_LABEL[a.status], a.goal_month, d ? `${d.label} ${fmtDate(d.date)}` : ""].map(esc).join(","));
+    }
+    download(`kpi-nhan-su-${f.elements.from.value || "dau"}-${f.elements.to.value || "nay"}.csv`, "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");
+    if (state.store.kind === "cloud") toast("Tệp Excel chưa mã hóa. Hãy cất ở chỗ an toàn.", true);
   }
 
   /* ---------------- tab Ngày đẹp nộp bài ---------------- */

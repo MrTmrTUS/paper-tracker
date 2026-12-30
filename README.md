@@ -19,7 +19,8 @@ Các nơi lưu tách riêng nhau. Muốn chuyển dữ liệu qua lại: bấm *
 ## Tính năng bản 1
 
 - **Mục tiêu tháng**: đặt số bài cần nộp, thanh tiến độ “đã nộp / mục tiêu”, ghi chú mục tiêu.
-- **Tổng quan năm**: 12 cột nhỏ cho thấy tháng nào đạt, tháng nào còn thiếu; bấm vào để xem tháng đó.
+- **Biểu đồ 12 tháng**: cột nhỏ cho thấy tháng nào đạt, tháng nào còn thiếu; bấm vào để xem tháng đó. Kéo thanh trượt hoặc bấm ‹ › để xem các tháng trước và sau, kể cả sang năm mới.
+- **KPI nhân sự** (Quản trị và Boss): mỗi người phụ trách viết hoặc tham gia bao nhiêu bài, bao nhiêu bài đang viết, đã nộp, cần sửa, được chấp nhận / đăng, bị từ chối, bao nhiêu bài Q1–Q2, bao nhiêu bài quá hạn và tỉ lệ làm đúng hạn. Lọc theo người, vai trò và khoảng tháng; bấm một người để xem từng bài; xuất Excel. Không có số tiền trong bảng này.
 - **Từng bài**: tên bài / sản phẩm, loại sản phẩm (Scopus Q1…, hội nghị…), tạp chí và link, trạng thái, ngày bắt đầu làm, ngày nộp, tháng tính mục tiêu, người tham gia (họ tên + vai trò), phí nộp, thưởng mục tiêu, thông tin / ghi chú.
 - **Trạng thái và tiến độ**: xem mục “Quản lý tiến độ”. Mọi trạng thái từ “Đã nộp” trở đi được tính là đã nộp cho mục tiêu.
 - **Số liệu**: số bài đang viết / đã nộp / được chấp nhận, tổng phí nộp, thưởng đã đạt (bài được chấp nhận hoặc đã đăng) so với thưởng dự kiến.

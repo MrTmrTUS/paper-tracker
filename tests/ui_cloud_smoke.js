@@ -394,6 +394,13 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   $(w, "#btnLuckySave").click();
   await waitFor(() => /Đã lưu lời tư vấn/.test($(w, "#toast").textContent), "lưu vào ghi chú");
   $(w, "#btnLuckyBack").click();
+  // KPI nhân sự với dữ liệu nhóm: người phụ trách lấy tên từ danh sách thành viên.
+  $(w, "#btnKpi").click();
+  w.document.querySelector('[data-kpi-range="all"]').click();
+  assert(!$(w, "#kpiView").hidden, "Quản trị mở được tab KPI");
+  assert(w.document.querySelectorAll("#kpiRows .kpi-row").length >= 1, "có người trong KPI: " + $(w, "#kpiRows").textContent);
+  $(w, "#btnKpiBack").click();
+  await waitFor(() => shown(w, "#mainView"), "về danh sách từ KPI");
   await waitFor(() => shown(w, "#mainView"), "về danh sách");
   w.document.querySelector('[data-view="all"]').click();
   await sleep(200);
@@ -413,6 +420,7 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   assert(!/Bài riêng của C/.test($(w, "#rows").textContent), "b không thấy bài của c");
   assert(w.document.body.classList.contains("member-only"), "ẩn nút thêm bài với thành viên");
   assert($(w, "#btnLucky").classList.contains("manager-only"), "thành viên không có tab Ngày đẹp");
+  assert($(w, "#btnKpi").classList.contains("manager-only"), "thành viên không có tab KPI nhân sự");
   assert.match($(w, "#storageNote").textContent, /chỉ hiện bài được giao/);
   w.close();
 
