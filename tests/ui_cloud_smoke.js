@@ -178,6 +178,13 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   assert.strictEqual(w.localStorage.getItem("paper-tracker-invite-note"), "Chào C, mời bạn vào team viết bài nhé.", "nhớ lời mời cho lần sau");
   $(w, "#inviteNote").value = "";
   const rowOf = (email) => [...w.document.querySelectorAll("#memberList tr")].find((r) => r.textContent.includes(email));
+  // Quản trị sửa tên b (email giữ nguyên).
+  [...rowOf("b@test.com").querySelectorAll("button")].find((b) => b.textContent === "Sửa tên").click();
+  const nameInp = rowOf("b@test.com").querySelector(".name-edit input");
+  nameInp.value = "Bạn B";
+  [...rowOf("b@test.com").querySelectorAll("button")].find((b) => b.textContent === "Lưu").click();
+  await waitFor(() => /Đã đổi tên b@test\.com/.test($(w, "#toast").textContent), "đổi tên b");
+  assert.strictEqual((await dump()).members.find((m) => m.email === "b@test.com").name, "Bạn B");
   assert.match(rowOf("c@test.com").textContent, /Bạn C.*Chưa tham gia/s);
   const sel = rowOf("c@test.com").querySelector("select");
   sel.value = "admin";
@@ -205,8 +212,16 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   const ld = (n) => { const d = new Date(); d.setDate(d.getDate() + n); const p = (x) => String(x).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
   w.document.querySelector("#rows tr").click();
   const af7 = $(w, "#articleForm");
-  af7.elements.owner_name.value = "Bạn B";
-  af7.elements.owner_email.value = "b@test.com";
+  // Chọn người phụ trách từ danh sách thành viên: tự điền tên và email.
+  const op = $(w, "#ownerPick");
+  assert(!op.closest("label").hidden, "có ô chọn người phụ trách");
+  op.value = "b@test.com";
+  op.dispatchEvent(new w.Event("change", { bubbles: true }));
+  assert.strictEqual(af7.elements.owner_name.value, "Bạn B");
+  assert.strictEqual(af7.elements.owner_email.value, "b@test.com");
+  const pp = w.document.querySelector("#peopleRows .p-pick select");
+  assert(pp, "người tham gia có ô chọn thành viên");
+  assert.strictEqual(pp.value, "__other", "Nguyễn Văn A không có trong danh sách: người ngoài nhóm");
   $(w, "#addRevision").click();
   w.document.querySelector('#revRows [name="r_due"]').value = ld(2);
   await submit(w, "#articleForm", () => !$(w, "#articleDialog").open, "lưu người phụ trách");
@@ -425,6 +440,9 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   const rowC = [...w.document.querySelectorAll("#memberList tr")].find((r) => r.textContent.includes("c@test.com"));
   assert(rowC.querySelector("select").disabled, "boss không sửa quyền admin");
   assert($(w, "#memberForm").elements.role.querySelector('option[value="admin"]').disabled, "boss không thêm admin");
+  assert(![...w.document.querySelectorAll("#memberList button")].some((b) => b.textContent === "Sửa tên"), "boss không có nút sửa tên");
+  const bossRename = await fetch(`${MOCK}/rest/v1/members?email=eq.b%40test.com`, { method: "PATCH", headers: { apikey: "test-anon-key", Authorization: "Bearer " + JSON.parse(w.localStorage.getItem("paper-tracker-session") || "{}").access_token, "Content-Type": "application/json" }, body: JSON.stringify({ name: "Bị đổi" }) });
+  assert.strictEqual(bossRename.status, 400, "máy chủ chặn boss sửa tên");
   w.close();
 
   // 10f. Dữ liệu bản trước để chi trả chung với phí: admin mở là tách ra; boss không bao giờ hiện chi trả.

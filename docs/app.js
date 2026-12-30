@@ -73,10 +73,46 @@
   /* ---------------- data ---------------- */
   async function reload() {
     const [arts, goals] = await Promise.all([state.store.listArticles(), state.store.listGoals()]);
-    state.articles = arts;
+    state.articles = resolveNames(arts);
     state.goals = Object.fromEntries(goals.map((g) => [g.month, g]));
     render();
     renderMyReminders().catch(() => {});
+  }
+
+  /* Người trong bài lấy theo danh sách thành viên: có email thành viên thì tên luôn là tên mới nhất
+     trong danh sách; bài cũ chưa có email thì khớp theo tên. Chỉ đổi cách hiện, lần lưu sau mới ghi vào bài. */
+  const normName = (n) => String(n || "").trim().toLowerCase().replace(/\s+/g, " ");
+  function memberBy(email, name) {
+    const ms = state.members || [];
+    const e = String(email || "").trim().toLowerCase();
+    if (e) return ms.find((m) => m.email === e) || null;
+    const n = normName(name);
+    const hits = n ? ms.filter((m) => m.name && normName(m.name) === n) : [];
+    return hits.length === 1 ? hits[0] : null;
+  }
+  const memberLabel = (m) => m.name || m.email.split("@")[0];
+  function resolveNames(arts) {
+    if (!state.members || !state.members.length) return arts;
+    return arts.map((a) => {
+      const participants = (a.participants || []).map((p) => {
+        const m = memberBy(p.email, p.name);
+        return m ? { ...p, name: memberLabel(m), email: m.email } : p;
+      });
+      const prog = a.progress || {};
+      const om = (prog.owner_email || prog.owner_name) ? memberBy(prog.owner_email, prog.owner_name) : null;
+      return { ...a, participants, progress: om ? { ...prog, owner_name: memberLabel(om), owner_email: om.email } : prog };
+    });
+  }
+  const hasMemberList = () => !!(state.store && state.store.kind === "cloud" && state.members && state.members.length);
+  /* Ô chọn từ danh sách thành viên (kèm "Người ngoài nhóm…") điều khiển hai ô tên, email bên dưới. */
+  function memberSelect(label, current, onPick) {
+    const sel = el("select", { "aria-label": label },
+      el("option", { value: "", text: "Chọn thành viên…" }),
+      ...(state.members || []).map((m) => el("option", { value: m.email, text: m.name ? `${m.name} · ${m.email}` : m.email })),
+      el("option", { value: "__other", text: "Người ngoài nhóm…" }));
+    sel.value = current;
+    sel.addEventListener("change", () => onPick(sel.value));
+    return sel;
   }
 
   function visibleArticles() {
@@ -139,8 +175,8 @@
     const by = new Map();
     for (const a of arts) {
       for (const p of a.participants || []) {
-        const key = p.name.trim().toLowerCase();
-        if (!key) continue;
+        const key = p.email ? "e:" + String(p.email).toLowerCase() : "n:" + p.name.trim().toLowerCase();
+        if (!p.name.trim() && !p.email) continue;
         const e = by.get(key) || { name: p.name.trim(), roles: new Set(), total: 0, items: [] };
         if (p.role) e.roles.add(p.role);
         e.total += Number(p.pay) || 0;
@@ -476,10 +512,27 @@
       const m = (state.members || []).find((x) => x.email === email.value.trim().toLowerCase());
       if (m && m.name && !name.value) name.value = m.name;
     });
-    const row = el("div", { class: "person" },
-      name,
+    let pick = null;
+    if (hasMemberList()) {
+      const m = memberBy(p.email, p.name);
+      const apply = (v) => {
+        const mm = (state.members || []).find((x) => x.email === v);
+        const outside = v === "__other";
+        name.hidden = !outside; email.hidden = !outside;
+        if (mm) { name.value = memberLabel(mm); email.value = mm.email; }
+        else if (!outside) { name.value = ""; email.value = ""; }
+        else { if (memberBy(email.value, "")) { name.value = ""; email.value = ""; } name.focus(); }
+      };
+      pick = memberSelect("Người tham gia", m ? m.email : p.name ? "__other" : "", apply);
+      name.placeholder = "Họ tên người ngoài nhóm";
+      email.placeholder = "Email (không bắt buộc)";
+      const outside = !m && !!p.name;
+      name.hidden = !outside; email.hidden = !outside;
+    }
+    const row = el("div", { class: "person" + (pick ? " picker" : "") },
+      pick ? el("div", { class: "p-pick" }, pick, name, email) : name,
       el("input", { name: "p_role", placeholder: "Vai trò", list: "roles", value: p.role, "aria-label": "Vai trò" }),
-      email,
+      pick ? null : email,
       el("div", { class: "pay-wrap staff-fin" },
         el("input", { name: "p_pay", placeholder: "Chi trả (đ), VD 5*1000000", value: moneyText(p.pay, p.pay_expr), "aria-label": "Chi trả cho người này", "data-money": true, autocomplete: "off" }),
         el("span", { class: "calc" })),
@@ -577,6 +630,7 @@
     const prog = data.progress || {};
     f.elements.owner_name.value = prog.owner_name || "";
     f.elements.owner_email.value = prog.owner_email || "";
+    setupOwnerPick(prog);
     const names = new Set([...(data.participants || []).map((p) => p.name), ...(state.members || []).map((m) => m.name)].filter(Boolean));
     $("#ownerNames").replaceChildren(...[...names].map((n) => el("option", { value: n })));
     $("#ownerEmails").replaceChildren(...(state.members || []).map((m) => el("option", { value: m.email, label: m.name || m.email })));
@@ -586,6 +640,26 @@
     $("#statusHint").textContent = "";
     $("#articleDialog").showModal();
     f.elements.title.focus();
+  }
+
+  function setupOwnerPick(prog) {
+    const f = $("#articleForm");
+    const on = hasMemberList();
+    document.querySelector(".owner-pick").hidden = !on;
+    const free = document.querySelectorAll(".owner-free");
+    if (!on) { free.forEach((x) => (x.hidden = false)); return; }
+    const m = memberBy(prog.owner_email, prog.owner_name);
+    const outside = !m && !!(prog.owner_name || prog.owner_email);
+    const sel = memberSelect("Người phụ trách", m ? m.email : outside ? "__other" : "", (v) => {
+      const mm = (state.members || []).find((x) => x.email === v);
+      free.forEach((x) => (x.hidden = v !== "__other"));
+      if (mm) { f.elements.owner_name.value = memberLabel(mm); f.elements.owner_email.value = mm.email; }
+      else if (v !== "__other") { f.elements.owner_name.value = ""; f.elements.owner_email.value = ""; }
+      else if (memberBy(f.elements.owner_email.value, "")) { f.elements.owner_name.value = ""; f.elements.owner_email.value = ""; }
+    });
+    sel.id = "ownerPick";
+    $("#ownerPick").replaceWith(sel);
+    free.forEach((x) => (x.hidden = !outside));
   }
 
   function readArticleForm() {
@@ -1520,8 +1594,36 @@
             if (!confirm(`Gỡ ${m.email} khỏi nhóm? Người này sẽ không xem được dữ liệu nữa.`)) return;
             try { await st.removeMember(m.email); toast(`Đã gỡ ${m.email}.`); await renderMembers(); } catch (err) { $("#memberError").textContent = err.message; }
           } }));
+        // Sửa tên (chỉ Quản trị; email giữ nguyên). Tên mới hiện ngay ở mọi bài có người này.
+        const nameCell = el("td", {});
+        const showName = () => nameCell.replaceChildren(
+          el("div", { class: "t-main" }, m.name || m.email,
+            canSeeStaff() ? el("button", { type: "button", class: "btn link small", text: "Sửa tên", "aria-label": "Sửa tên " + m.email, onclick: editName }) : null),
+          m.name ? el("div", { class: "muted small", text: m.email }) : null);
+        function editName() {
+          const inp = el("input", { value: m.name || "", maxlength: "200", "aria-label": "Tên mới của " + m.email, placeholder: "Họ tên" });
+          const save = async () => {
+            const v = inp.value.trim();
+            if (v === (m.name || "")) return showName();
+            try {
+              await st.setMemberName(m.email, v);
+              toast(`Đã đổi tên ${m.email} thành “${v || m.email}”.`);
+              state.members = await st.listMembers();
+              await renderMembers();
+            } catch (err) {
+              $("#memberError").textContent = err.message;
+            }
+          };
+          inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } if (e.key === "Escape") showName(); });
+          nameCell.replaceChildren(el("div", { class: "name-edit" }, inp,
+            el("button", { type: "button", class: "btn primary small", text: "Lưu", onclick: save }),
+            el("button", { type: "button", class: "btn ghost small", text: "Hủy", onclick: showName })),
+            el("div", { class: "muted small", text: m.email }));
+          inp.focus();
+        }
+        showName();
         return el("tr", {},
-          el("td", {}, el("div", { class: "t-main", text: m.name || m.email }), m.name ? el("div", { class: "muted small", text: m.email }) : null),
+          nameCell,
           el("td", {}, role),
           el("td", {}, statusCell),
           el("td", { class: "num" }, actions));

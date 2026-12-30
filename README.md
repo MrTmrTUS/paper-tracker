@@ -69,7 +69,7 @@ Ai đăng nhập mà chưa có trong danh sách thành viên sẽ thấy thông 
 | **Boss** | Mọi bài | Có | Có | **Không** | Có, nhưng không cấp, sửa hay gỡ quyền Quản trị |
 | **Thành viên** | **Chỉ bài được giao** | Không (chỉ cập nhật bài được giao) | Không | Không | Không |
 
-**Giao bài:** khi khai bài, ở mục **Người tham gia** chọn tên hoặc email thành viên (gõ tên thành viên là app tự điền email). Người phụ trách ở mục Tiến độ cũng được tính là được giao. Người tham gia có tên trùng tên một thành viên trong tab Quản trị cũng tự được giao, nên bài cũ không cần khai lại: quản trị mở app một lần là app tự cập nhật.
+**Giao bài:** khi khai bài, ở mục **Người tham gia** và **Người phụ trách** chọn người từ danh sách thành viên (chọn **Người ngoài nhóm…** cho đồng tác giả ngoài nhóm). Bài lưu theo email, tên luôn hiện theo danh sách thành viên mới nhất; bảng Chi nhân sự và email nhắc cũng gom theo người đó. Chỉ **Quản trị** sửa được tên thành viên (nút **Sửa tên** trong tab Quản trị); email thì không sửa được. Người phụ trách ở mục Tiến độ cũng được tính là được giao. Người tham gia có tên trùng tên một thành viên trong tab Quản trị cũng tự được giao, nên bài cũ không cần khai lại: quản trị mở app một lần là app tự cập nhật.
 
 Việc chặn nằm trên máy chủ (Supabase), không chỉ ẩn trên giao diện: thành viên thường không tải được bài không có email của mình, cũng không tự thêm mình vào bài khác được. Chi trả cho từng người lưu ở bảng riêng `paper_staffpay`, chỉ tài khoản Quản trị đọc được.
 

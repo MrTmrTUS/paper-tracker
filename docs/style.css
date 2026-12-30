@@ -493,3 +493,11 @@ td, th { padding-left: 9px; padding-right: 9px; }
 .compose-results { list-style: none; margin: 0 20px 10px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 .compose-results .ok { color: var(--ok); }
 .compose-results .bad { color: var(--bad); }
+
+/* chọn thành viên, sửa tên */
+.person.picker .p-pick { display: grid; gap: 6px; }
+.owner-row label[hidden] { display: none !important; }
+.name-edit { display: flex; gap: 6px; align-items: center; }
+.name-edit input { min-width: 180px; }
+.btn.small { height: 28px; padding: 0 10px; font-size: 12px; }
+.btn.link.small { height: auto; padding: 0 6px; margin-left: 6px; font-size: 12px; font-weight: 500; }

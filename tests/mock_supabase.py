@@ -70,7 +70,7 @@ class H(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/__dump":
             return self.send(200, {"articles": list(articles.values()), "goals": list(goals.values()), "vault": vault.get(1),
-                                   "finance": list(finance.values()), "staffpay": list(staffpay.values()), "reminders": list(reminders.values()), "emails": emails_sent, "gemini": gemini_asks})
+                                   "members": list(members.values()), "finance": list(finance.values()), "staffpay": list(staffpay.values()), "reminders": list(reminders.values()), "emails": emails_sent, "gemini": gemini_asks})
         if u.path == "/__magic":  # giả lập bấm link trong email mời
             if q["email"] not in otp_sent:
                 return self.send(404, {})
@@ -241,6 +241,8 @@ class H(BaseHTTPRequestHandler):
                 store[row[keyname]] = row
                 out.append(row)
             elif method == "PATCH":
+                if table == "members" and "name" in row and not full and any(r.get("name") != row["name"] for r in store.values() if match(r)):
+                    return self.send(400, {"code": "P0001", "message": "Chỉ Quản trị sửa được tên thành viên."})
                 for k, r in store.items():
                     if match(r) and mine(r):
                         r.update(row, updated_by=me)

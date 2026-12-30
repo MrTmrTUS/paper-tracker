@@ -141,6 +141,10 @@ begin
      and (tg_op = 'DELETE' or new.role <> old.role or new.email <> old.email) then
     raise exception 'Không thể tự xóa hoặc tự đổi quyền của chính mình.';
   end if;
+  -- Chỉ Quản trị (admin) sửa được tên thành viên; Boss thêm người mới kèm tên thì được.
+  if tg_op = 'UPDATE' and new.name is distinct from old.name and not public.is_full_admin() then
+    raise exception 'Chỉ Quản trị sửa được tên thành viên.';
+  end if;
   return case when tg_op = 'DELETE' then old else new end;
 end $$;
 drop trigger if exists members_guard on public.members;

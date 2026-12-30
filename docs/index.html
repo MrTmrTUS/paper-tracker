@@ -247,8 +247,9 @@
         <fieldset class="span2 progress-box">
           <legend>Tiến độ</legend>
           <div class="owner-row">
-            <label>Người phụ trách viết<input name="owner_name" list="ownerNames" placeholder="Họ tên" autocomplete="off"></label>
-            <label>Email người phụ trách (để nhắc việc)<input name="owner_email" type="email" list="ownerEmails" placeholder="ten@example.com" autocomplete="off"></label>
+            <label class="owner-pick" hidden>Người phụ trách viết<select id="ownerPick" aria-label="Chọn người phụ trách"></select></label>
+            <label class="owner-free">Người phụ trách viết<input name="owner_name" list="ownerNames" placeholder="Họ tên" autocomplete="off"></label>
+            <label class="owner-free">Email người phụ trách (để nhắc việc)<input name="owner_email" type="email" list="ownerEmails" placeholder="ten@example.com" autocomplete="off"></label>
             <datalist id="ownerNames"></datalist><datalist id="ownerEmails"></datalist>
           </div>
           <div class="progress-grid">
