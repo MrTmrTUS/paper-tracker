@@ -505,6 +505,12 @@ function submit(w, sel) {
   $(w, "#btnKpiCsv").click();
   assert((w.__downloads || []).some((n) => n.startsWith("kpi-nhan-su")), "xuất Excel KPI");
   console.log("KPI rows:", kpiText.slice(0, 200));
+  // Bấm logo khi đang ở KPI: về trang chính, tháng này.
+  $(w, "#brandHome").click();
+  await tick(w, 200);
+  assert(!$(w, "#mainView").hidden && $(w, "#kpiView").hidden, "logo về trang chính");
+  assert.strictEqual($(w, "#monthPicker").value, thisMonth);
+  $(w, "#btnKpi").click();
   $(w, "#btnKpiBack").click();
   console.log(`UI smoke (${mode}): OK`);
   w.close();

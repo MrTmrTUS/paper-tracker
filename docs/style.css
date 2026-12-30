@@ -595,3 +595,6 @@ td, th { padding-left: 9px; padding-right: 9px; }
 .track-table .col-people { max-width: 140px; min-width: 90px; white-space: normal; font-size: 12.5px; line-height: 1.35; overflow: visible; text-overflow: clip; }
 .track-table th.num small { display: block; font-size: 10px; font-weight: 500; color: var(--muted); }
 .track-table td.num { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+#brandHome { cursor: pointer; border-radius: 8px; }
+#brandHome:focus-visible { outline: 2px solid var(--brass); outline-offset: 4px; }

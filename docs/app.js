@@ -1321,6 +1321,20 @@
     $("#btnJournal").addEventListener("click", () => openJournal(false));
     $("#btnLucky").addEventListener("click", openLucky);
     $("#btnKpi").addEventListener("click", openKpi);
+    // Bấm logo: về trang chính (tháng này), đóng mọi hộp thoại đang mở.
+    const goHome = () => {
+      const inside = $("#authView").hidden && $("#lockView").hidden && $("#noAccessView").hidden;
+      if (!inside || !state.store) return;
+      document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+      $("#dataMenu").open = false;
+      state.month = S.todayISO().slice(0, 7);
+      state.chartFor = null;
+      showView("main");
+      reload().catch(() => render());
+      try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) { /* trình duyệt cũ */ }
+    };
+    $("#brandHome").addEventListener("click", goHome);
+    $("#brandHome").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goHome(); } });
     // Cột hiển thị của bảng theo dõi (nhớ trên máy này).
     const COLS_KEY = "paper-tracker-cols";
     let cols = {};
