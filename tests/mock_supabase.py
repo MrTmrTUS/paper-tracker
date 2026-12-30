@@ -25,6 +25,10 @@ vault = {}
 finance = {}
 staffpay = {}
 reminders = {}
+files = {}        # paper_files: id -> row
+reviews = {}      # paper_reviews: id -> row
+objects = {}      # kho paper-files: "<bài>/<file>" -> bytes (đã mã hóa)
+review_ids = itertools.count(1)
 emails_sent = []
 gemini_asks = []
 rem_ids = itertools.count(1)
@@ -70,7 +74,9 @@ class H(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/__dump":
             return self.send(200, {"articles": list(articles.values()), "goals": list(goals.values()), "vault": vault.get(1),
-                                   "members": list(members.values()), "finance": list(finance.values()), "staffpay": list(staffpay.values()), "reminders": list(reminders.values()), "emails": emails_sent, "gemini": gemini_asks})
+                                   "members": list(members.values()), "finance": list(finance.values()), "staffpay": list(staffpay.values()), "reminders": list(reminders.values()), "emails": emails_sent, "gemini": gemini_asks,
+                                   "files": list(files.values()), "reviews": list(reviews.values()),
+                                   "objects": {k: v.decode("latin-1") for k, v in objects.items()}})
         if u.path == "/__magic":  # giả lập bấm link trong email mời
             if q["email"] not in otp_sent:
                 return self.send(404, {})
@@ -105,6 +111,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"text": text, "model": "gemini-gia-lap"})
         if u.path.startswith("/rest/v1/"):
             return self.rest(method, u.path[9:], q)
+        if u.path.startswith("/storage/v1/object/"):
+            return self.storage(method, u.path[19:])
         return self.send(404, {"message": "not found"})
 
     def auth(self, method, path, q):
@@ -149,6 +157,95 @@ class H(BaseHTTPRequestHandler):
             return self.send(204)
         return self.send(404, {"msg": "no"})
 
+    def can_see(self, me, aid):
+        m = members.get(me)
+        if not m:
+            return False
+        if m["role"] in ("admin", "boss"):
+            return aid in articles
+        return aid in articles and me in (articles[aid].get("assignees") or [])
+
+    def storage(self, method, path):
+        """Giống Storage của Supabase với chính sách trong setup.sql (kho paper-files)."""
+        me = self.who()
+        if not me:
+            return self.send(400, {"statusCode": "403", "error": "Unauthorized", "message": "invalid JWT"})
+        if path.startswith("authenticated/"):
+            path = path[len("authenticated/"):]
+        m = re.fullmatch(r"paper-files/([0-9]{1,18})/([0-9a-f-]{36})", path)
+        if not m:
+            return self.send(400, {"statusCode": "404", "error": "Bucket not found", "message": "Bucket not found"})
+        aid, key = int(m.group(1)), f"{m.group(1)}/{m.group(2)}"
+        if method == "POST":
+            n = int(self.headers.get("Content-Length") or 0)
+            data = self.rfile.read(n)
+            if n > 52428800:
+                return self.send(413, {"statusCode": "413", "error": "Payload too large", "message": "The object exceeded the maximum allowed size"})
+            if not self.can_see(me, aid):
+                return self.send(400, {"statusCode": "403", "error": "Unauthorized", "message": "new row violates row-level security policy"})
+            if key in objects:
+                return self.send(400, {"statusCode": "409", "error": "Duplicate", "message": "The resource already exists"})
+            objects[key] = data
+            return self.send(200, {"Key": "paper-files/" + key})
+        if method == "GET":
+            if key not in objects or not self.can_see(me, aid):
+                return self.send(400, {"statusCode": "404", "error": "not_found", "message": "Object not found"})
+            body = objects[key]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return None
+        if method == "DELETE":
+            if members.get(me, {}).get("role") != "admin":
+                return self.send(400, {"statusCode": "404", "error": "not_found", "message": "Object not found"})
+            objects.pop(key, None)
+            return self.send(200, [])
+        return self.send(405, {"message": "method"})
+
+    def files_rest(self, method, table, q, me):
+        filters = {k: unquote(v[3:]) for k, v in q.items() if v.startswith("eq.")}
+        full = members.get(me, {}).get("role") == "admin"
+        admin = members.get(me, {}).get("role") in ("admin", "boss")
+        store = files if table == "paper_files" else reviews
+        rows = [r for r in store.values() if all(str(r.get(k)) == v for k, v in filters.items()) and self.can_see(me, r["article_id"])]
+        rlse = {"code": "42501", "message": f'new row violates row-level security policy for table "{table}"'}
+        if method == "GET":
+            rows.sort(key=lambda r: r.get("version", 0) if table == "paper_files" else r["id"], reverse=True)
+            return self.send(200, rows)
+        if method == "DELETE":
+            if full:
+                for r in rows:
+                    del store[r["id"]]
+            return self.send(204)
+        b = self.body()
+        if method == "POST":
+            if not self.can_see(me, int(b["article_id"])):
+                return self.send(403, rlse)
+            now = time.strftime("%Y-%m-%dT%H:%M:%S")
+            if table == "paper_files":
+                if not str(b.get("payload", "")).startswith("v1."):
+                    return self.send(400, {"code": "23514", "message": "new row violates check constraint"})
+                ver = max([r["version"] for r in files.values() if r["article_id"] == b["article_id"]] or [0]) + 1
+                row = dict(b, version=ver, uploaded_by=me, created_at=now)
+            else:
+                rid = next(review_ids)
+                row = dict(b, id=rid, status="pending", requested_by=me, requested_at=now, decision_payload=None, decided_by=None, decided_at=None)
+            store[row["id"]] = row
+            return self.send(201, [row])
+        if method == "PATCH" and table == "paper_reviews":
+            out = []
+            for r in rows:
+                if set(b) - {"status", "decision_payload"}:
+                    return self.send(400, {"code": "P0001", "message": "Không sửa được nội dung yêu cầu duyệt đã gửi."})
+                if not admin and not (r["requested_by"] == me and r["status"] == "pending" and b.get("status") == "cancelled" and "decision_payload" not in b):
+                    return self.send(400, {"code": "P0001", "message": "Chỉ Quản trị hoặc Boss duyệt được bài."})
+                r.update(b, decided_by=me, decided_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+                out.append(r)
+            return self.send(200, out)
+        return self.send(403, {"code": "42501", "message": "permission denied"})
+
     def rest(self, method, table, q):
         me = self.who()
         if not me:
@@ -156,6 +253,10 @@ class H(BaseHTTPRequestHandler):
         member = me in members
         full = member and members[me]["role"] == "admin"
         admin = member and members[me]["role"] in ("admin", "boss")  # is_admin(): admin hoặc boss
+        if table in ("paper_files", "paper_reviews"):
+            if not member:
+                return self.send(200, []) if method == "GET" else self.send(403, {"code": "42501", "message": "row-level security"})
+            return self.files_rest(method, table, q, me)
         if table == "rpc/member_status":
             if not admin:
                 return self.send(200, [])

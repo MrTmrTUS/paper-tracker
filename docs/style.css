@@ -529,3 +529,26 @@ td, th { padding-left: 9px; padding-right: 9px; }
 .kpi-detail > td { background: var(--tint); padding: 6px 10px 10px 26px; }
 .kpi-detail table td { background: none; border-bottom: 1px dashed var(--line); padding: 6px 8px; white-space: normal; }
 .kpi-detail table tr { cursor: pointer; }
+
+/* Bản thảo, revision, gửi duyệt */
+.files-box .file-up, .files-box .review-send { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.files-box .file-up label, .files-box .review-send label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.files-box .grow { flex: 1 1 200px; min-width: 0; }
+.file-round { margin: 14px 0 4px; font-weight: 600; color: var(--navy); font-size: 13px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.file-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.file-row .ver { font-weight: 700; color: var(--brass); font-variant-numeric: tabular-nums; }
+.file-row .f-main strong { overflow-wrap: anywhere; }
+.review-send { margin-top: 12px; }
+.review-item { border: 1px solid var(--line); border-left: 3px solid var(--brass); border-radius: 8px; padding: 8px 10px; margin: 6px 0; display: grid; gap: 4px; background: var(--paper, #fff); }
+.review-item.rv-approved { border-left-color: var(--ok); }
+.review-item.rv-changes { border-left-color: var(--bad); }
+.review-item.rv-cancelled { opacity: .7; border-left-color: var(--line); }
+.review-item textarea { width: 100%; }
+.rv-btns { display: flex; gap: 8px; justify-content: flex-end; }
+.rv-msg { font-size: 13px; white-space: pre-wrap; }
+.rv-msg.strong { font-weight: 600; }
+.rv-pill.rv-pending { background: #FBEFD9; color: #7A4F16; }
+.rv-pill.rv-approved { background: #E3F1E6; color: #1E6B3A; }
+.rv-pill.rv-changes { background: #F8E1DE; color: #8A2A1E; }
+.rv-pill.rv-cancelled { background: var(--tint); color: var(--muted); }
+.review-box { border-top: 3px solid var(--brass); }

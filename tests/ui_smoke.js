@@ -70,6 +70,8 @@ function submit(w, sel) {
   // Lỗi khi thiếu tên bài.
   $(w, "#btnAdd").click();
   assert($(w, "#articleDialog").open);
+  assert($(w, "#filesBody").hidden, "bản một người không có mục tải file");
+  assert.match($(w, "#filesNote").textContent, /bản dùng chung/);
   submit(w, "#articleForm");
   await tick(w);
   assert.match($(w, "#formError").textContent, /tên bài/);

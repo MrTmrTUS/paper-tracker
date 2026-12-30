@@ -75,8 +75,10 @@
     const [arts, goals] = await Promise.all([state.store.listArticles(), state.store.listGoals()]);
     state.articles = resolveNames(arts);
     state.goals = Object.fromEntries(goals.map((g) => [g.month, g]));
+    state.reviews = state.store.kind === "cloud" ? await state.store.listReviews().catch(() => []) : [];
     render();
     renderMyReminders().catch(() => {});
+    renderPendingReviews();
   }
 
   /* Người trong bài lấy theo danh sách thành viên: có email thành viên thì tên luôn là tên mới nhất
@@ -442,6 +444,188 @@
     }));
   }
 
+  /* ---------------- Bản thảo, revision và gửi duyệt ---------------- */
+  const KIND_LABEL = Object.fromEntries(S.FILE_KINDS);
+  const roundLabel = (r) => (Number(r) ? `Vòng sửa ${r}` : "Bản nộp lần đầu");
+  const whoLabel = (email) => { const m = memberBy(email, ""); return m ? memberLabel(m) : String(email || "").split("@")[0]; };
+  const when = (t) => (t ? new Date(t).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "");
+  const files = { article: null, list: [], picked: new Set() };
+
+  function renderPendingReviews() {
+    const box = $("#reviewBox");
+    const pending = (state.reviews || []).filter((r) => r.status === "pending");
+    const mine = isManager() ? pending : [];
+    box.hidden = !mine.length;
+    if (!mine.length) return;
+    $("#reviewTitle").textContent = `Bài chờ duyệt (${mine.length})`;
+    $("#reviewPending").replaceChildren(...mine.map((r) => {
+      const art = state.articles.find((a) => a.id === r.article_id);
+      return el("li", {},
+        el("div", { class: "r-main" },
+          el("div", {}, el("strong", { text: art ? art.title : r.title || "Bài #" + r.article_id }), " · ", roundLabel(r.round)),
+          el("div", { class: "r-sub", text: `${whoLabel(r.requested_by)} gửi lúc ${when(r.requested_at)} · ${r.files.map((f) => "v" + f.version).join(", ")}` })),
+        el("div", { class: "r-actions" },
+          art ? el("button", { type: "button", class: "btn primary", text: "Mở bài để duyệt", onclick: () => { openArticle(art); const fb = $("#filesBox"); if (fb.scrollIntoView) fb.scrollIntoView({ block: "start" }); } }) : null),
+        r.message ? el("div", { class: "r-msg", text: r.message }) : null);
+    }));
+  }
+
+  function setupFiles(a) {
+    files.article = a || null;
+    files.list = [];
+    files.picked = new Set();
+    const st = state.store;
+    const cloud = st && st.kind === "cloud";
+    $("#filesBody").hidden = true;
+    if (!cloud) { $("#filesNote").textContent = "Lưu file bản thảo và gửi Quản trị duyệt có ở bản dùng chung (Supabase)."; return; }
+    if (!a) { $("#filesNote").textContent = "Lưu bài trước, rồi mở lại bài để tải bản thảo lên."; return; }
+    $("#filesNote").textContent = "File được mã hóa bằng mật khẩu nhóm trước khi tải lên. Mỗi lần tải là một phiên bản mới, không ghi đè bản cũ.";
+    $("#fileLimit").textContent = `Mỗi file tối đa ${S.FILE_MAX_MB} MB. File lớn hơn (dữ liệu, hình gốc) có thể để trên Google Drive và dán link vào ghi chú.`;
+    $("#filesBody").hidden = false;
+    const revs = ((a.progress || {}).revisions || []).length;
+    const roundSel = $("#fileRound");
+    roundSel.replaceChildren(...Array.from({ length: Math.min(20, revs + 1) + 1 }, (_, i) =>
+      el("option", { value: String(i), text: i === 0 ? "Bản nộp lần đầu" : i > revs ? `Vòng sửa ${i} (mới)` : `Vòng sửa ${i}` })));
+    roundSel.value = String(revs);
+    const kindSel = $("#fileKind");
+    kindSel.replaceChildren(...S.FILE_KINDS.map(([k, l]) => el("option", { value: k, text: l })));
+    kindSel.value = revs ? "revision" : "draft";
+    $("#fileNote").value = "";
+    $("#fileInput").value = "";
+    $("#reviewMsg").value = "";
+    $("#fileList").replaceChildren(el("p", { class: "muted small", text: "Đang tải danh sách file…" }));
+    $("#reviewList").replaceChildren();
+    refreshFiles().catch((e) => {
+      try { if (files.article === a) $("#fileList").replaceChildren(el("p", { class: "form-error", text: e.message })); } catch (x) { /* trang đã đóng */ }
+    });
+  }
+
+  async function refreshFiles() {
+    const a = files.article;
+    if (!a) return;
+    const [list, reviews] = await Promise.all([state.store.listFiles(a.id), state.store.listReviews()]);
+    if (files.article !== a) return;
+    files.list = list;
+    state.reviews = reviews;
+    renderFiles();
+    renderPendingReviews();
+  }
+
+  function renderFiles() {
+    const a = files.article;
+    const st = state.store;
+    const list = files.list;
+    const rounds = [...new Set(list.map((f) => f.round))].sort((x, y) => y - x);
+    const out = [];
+    if (!list.length) out.push(el("p", { class: "muted small", text: "Chưa có file nào. Chọn vòng, loại file rồi bấm Tải lên." }));
+    for (const r of rounds) {
+      out.push(el("div", { class: "file-round", text: roundLabel(r) }));
+      for (const f of list.filter((x) => x.round === r)) {
+        const box = el("input", { type: "checkbox", "aria-label": "Chọn để gửi duyệt" });
+        box.checked = files.picked.has(f.id);
+        box.addEventListener("change", () => { if (box.checked) files.picked.add(f.id); else files.picked.delete(f.id); updateReviewBtn(); });
+        out.push(el("div", { class: "file-row" },
+          box,
+          el("span", { class: "ver", text: "v" + f.version }),
+          el("div", { class: "f-main" },
+            el("div", {}, el("strong", { text: f.name }), " · ", KIND_LABEL[f.kind] || f.kind),
+            el("div", { class: "muted small", text: [S.fileSize(f.size), whoLabel(f.uploaded_by), when(f.created_at)].join(" · ") }),
+            f.note ? el("div", { class: "small", text: f.note }) : null),
+          el("button", { type: "button", class: "btn ghost small", text: "Tải xuống", onclick: () => downloadOne(f) }),
+          st.isFullAdmin ? el("button", { type: "button", class: "btn link danger small", text: "Xóa", onclick: () => deleteOne(f) }) : null));
+      }
+    }
+    $("#fileList").replaceChildren(...out);
+    updateReviewBtn();
+    // Lịch sử gửi duyệt của bài này.
+    const reviews = (state.reviews || []).filter((r) => r.article_id === a.id);
+    const me = (st.session && st.session.email || "").toLowerCase();
+    $("#reviewList").replaceChildren(...(reviews.length ? [el("div", { class: "file-round", text: "Gửi duyệt" })] : []), ...reviews.map((r) => {
+      const comment = el("textarea", { rows: "2", maxlength: "3000", placeholder: "Nhận xét cho người viết (gửi kèm lời nhắc trong app)" });
+      const acts = [];
+      if (r.status === "pending" && isManager()) {
+        acts.push(comment,
+          el("div", { class: "rv-btns" },
+            el("button", { type: "button", class: "btn ghost", text: "Cần sửa thêm", onclick: () => decide(r, "changes", comment.value) }),
+            el("button", { type: "button", class: "btn primary", text: "Duyệt nộp", onclick: () => decide(r, "approved", comment.value) })));
+      } else if (r.status === "pending" && r.requested_by === me) {
+        acts.push(el("div", { class: "rv-btns" }, el("button", { type: "button", class: "btn ghost", text: "Rút lại", onclick: () => decide(r, "cancelled", "") })));
+      }
+      return el("div", { class: "review-item rv-" + r.status },
+        el("div", {}, el("span", { class: "pill rv-pill rv-" + r.status, text: S.REVIEW_STATUS[r.status] || r.status }), " ",
+          el("strong", { text: roundLabel(r.round) }), " · ", r.files.map((f) => `v${f.version} ${f.name}`).join(", ")),
+        el("div", { class: "muted small", text: `${whoLabel(r.requested_by)} gửi ${when(r.requested_at)}${r.decided_at ? ` · ${whoLabel(r.decided_by)} ${r.status === "cancelled" ? "rút lại" : "trả lời"} ${when(r.decided_at)}` : ""}` }),
+        r.message ? el("div", { class: "rv-msg", text: "Lời nhắn: " + r.message }) : null,
+        r.comment ? el("div", { class: "rv-msg strong", text: "Nhận xét: " + r.comment }) : null,
+        ...acts);
+    }));
+  }
+  function updateReviewBtn() {
+    const pending = (state.reviews || []).some((r) => files.article && r.article_id === files.article.id && r.status === "pending");
+    const btn = $("#btnRequestReview");
+    btn.disabled = !files.picked.size;
+    btn.textContent = files.picked.size ? `Gửi Quản trị duyệt (${files.picked.size} file)` : "Tick file rồi gửi Quản trị duyệt";
+    $("#reviewSend").title = pending ? "Bài này đang có một yêu cầu chờ duyệt." : "";
+  }
+  async function uploadOne() {
+    const input = $("#fileInput");
+    const file = input.files && input.files[0];
+    if (!file) { toast("Chọn file cần tải lên.", true); return; }
+    const btn = $("#btnUpload");
+    btn.disabled = true; btn.textContent = "Đang mã hóa và tải lên…";
+    try {
+      const f = await state.store.uploadFile(files.article.id, file, { round: $("#fileRound").value, kind: $("#fileKind").value, note: $("#fileNote").value });
+      files.picked.add(f.id);
+      input.value = ""; $("#fileNote").value = "";
+      await refreshFiles();
+      toast(`Đã tải lên v${f.version}: ${f.name}`);
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      btn.disabled = false; btn.textContent = "Tải lên";
+    }
+  }
+  async function downloadOne(f) {
+    try {
+      const blob = await state.store.downloadFile(f);
+      const url = URL.createObjectURL(blob);
+      const link = el("a", { href: url, download: f.name });
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (e) { toast(e.message, true); }
+  }
+  async function deleteOne(f) {
+    if (!confirm(`Xóa hẳn v${f.version} "${f.name}"? Không khôi phục được.`)) return;
+    try { await state.store.deleteFile(f); files.picked.delete(f.id); await refreshFiles(); toast("Đã xóa file."); } catch (e) { toast(e.message, true); }
+  }
+  async function requestReview() {
+    const a = files.article;
+    const picked = files.list.filter((f) => files.picked.has(f.id));
+    const round = picked.length ? Math.max(...picked.map((f) => f.round)) : 0;
+    try {
+      await state.store.requestReview(a.id, { files: picked, round, message: $("#reviewMsg").value, title: a.title });
+      files.picked.clear(); $("#reviewMsg").value = "";
+      await refreshFiles();
+      toast("Đã gửi Quản trị duyệt.");
+    } catch (e) { toast(e.message, true); }
+  }
+  async function decide(r, status, comment) {
+    const a = files.article;
+    try {
+      const out = await state.store.decideReview(r, status, comment);
+      if (status !== "cancelled" && out.requested_by) {
+        const label = status === "approved" ? "Bài đã được duyệt nộp" : "Bài cần sửa thêm";
+        await state.store.sendReminder(out.requested_by, {
+          article_id: a.id, title: a.title, label,
+          message: [`${roundLabel(r.round)}: ${r.files.map((f) => "v" + f.version).join(", ")}.`, comment ? "Nhận xét: " + comment.trim() : "",
+            status === "approved" ? "Bạn có thể nộp lên tạp chí và ghi ngày nộp vào bài." : "Sửa rồi tải bản mới lên và gửi duyệt lại."].filter(Boolean).join("\n"),
+        }).catch((e) => toast("Đã lưu quyết định, nhưng chưa gửi được lời nhắc: " + e.message, true));
+      }
+      await refreshFiles();
+      toast(status === "approved" ? "Đã duyệt nộp và nhắc người viết." : status === "changes" ? "Đã yêu cầu sửa và nhắc người viết." : "Đã rút lại yêu cầu.");
+    } catch (e) { toast(e.message, true); }
+  }
+
   /* Biểu đồ 12 tháng trượt được: state.chartStart là tháng đầu cửa sổ. */
   const monthIdx = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5)) - 1;
   const idxMonth = (i) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
@@ -674,6 +858,7 @@
     for (const [k] of S.PROGRESS_DATES) f.elements[k].value = prog[k] || "";
     $("#revRows").replaceChildren(...(prog.revisions || []).map((r, i) => revRow(r, i)));
     $("#statusHint").textContent = "";
+    setupFiles(a);
     $("#articleDialog").showModal();
     f.elements.title.focus();
   }
@@ -1120,6 +1305,8 @@
     $("#btnJournal").addEventListener("click", () => openJournal(false));
     $("#btnLucky").addEventListener("click", openLucky);
     $("#btnKpi").addEventListener("click", openKpi);
+    $("#btnUpload").addEventListener("click", uploadOne);
+    $("#btnRequestReview").addEventListener("click", requestReview);
     $("#btnKpiBack").addEventListener("click", () => { showView("main"); reload().catch(() => {}); });
     $("#btnKpiCsv").addEventListener("click", exportKpiCsv);
     $("#kpiForm").addEventListener("change", renderKpi);
@@ -1511,7 +1698,15 @@
     const today = S.todayISO();
     return [...by.values()].map((p) => {
       const items = [...p.arts.values()];
-      const c = { total: items.length, writing: 0, waiting: 0, revise: 0, accepted: 0, rejected: 0, top: 0, overdue: 0, ontime: 0, late: 0 };
+      const c = { total: items.length, writing: 0, waiting: 0, revise: 0, accepted: 0, rejected: 0, top: 0, overdue: 0, ontime: 0, late: 0, reviews: 0, changes: 0 };
+      if (p.email) {
+        const ids = new Set(items.map((x) => x.a.id));
+        for (const r of state.reviews || []) {
+          if (r.requested_by !== p.email || !ids.has(r.article_id) || r.status === "cancelled") continue;
+          c.reviews++;
+          if (r.status === "changes") c.changes++;
+        }
+      }
       for (const { a } of items) {
         c[groupOf(a.status)]++;
         const r = S.rankShown(a);
@@ -1571,9 +1766,11 @@
         el("td", { class: "num", text: String(p.c.rejected || "") }),
         el("td", { class: "num", text: String(p.c.top || "") }),
         el("td", { class: "num" + (p.c.overdue ? " bad" : ""), text: String(p.c.overdue || "") }),
-        el("td", { class: "num", text: pct(p) })));
+        el("td", { class: "num", text: pct(p) }),
+        el("td", { class: "num", text: String(p.c.reviews || "") }),
+        el("td", { class: "num", text: String(p.c.changes || "") })));
       if (open) {
-        rows.push(el("tr", { class: "kpi-detail" }, el("td", { colspan: "10" }, el("table", {}, el("tbody", {}, ...p.items
+        rows.push(el("tr", { class: "kpi-detail" }, el("td", { colspan: "12" }, el("table", {}, el("tbody", {}, ...p.items
           .sort((x, y) => y.a.goal_month.localeCompare(x.a.goal_month))
           .map(({ a, how }) => {
             const d = nextDeadline(a);
@@ -1607,8 +1804,8 @@
     const f = $("#kpiForm");
     const list = kpiPeople(kpiScope(), f.elements.role.value).filter((p) => !f.elements.person.value || p.key === f.elements.person.value);
     const esc = (v) => { let s = String(v ?? ""); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const lines = [["Nhân sự", "Email", "Số bài", "Ý tưởng / đang viết", "Đã nộp, chờ / phản biện", "Cần sửa", "Chấp nhận / đăng", "Từ chối", "Q1 / Q2", "Quá hạn", "Mốc đúng hạn", "Mốc trễ hạn"].map(esc).join(",")];
-    for (const p of list) lines.push([p.name, p.email, p.c.total, p.c.writing, p.c.waiting, p.c.revise, p.c.accepted, p.c.rejected, p.c.top, p.c.overdue, p.c.ontime, p.c.late].map(esc).join(","));
+    const lines = [["Nhân sự", "Email", "Số bài", "Ý tưởng / đang viết", "Đã nộp, chờ / phản biện", "Cần sửa", "Chấp nhận / đăng", "Từ chối", "Q1 / Q2", "Quá hạn", "Mốc đúng hạn", "Mốc trễ hạn", "Lần gửi duyệt", "Lần phải sửa lại"].map(esc).join(",")];
+    for (const p of list) lines.push([p.name, p.email, p.c.total, p.c.writing, p.c.waiting, p.c.revise, p.c.accepted, p.c.rejected, p.c.top, p.c.overdue, p.c.ontime, p.c.late, p.c.reviews, p.c.changes].map(esc).join(","));
     lines.push("");
     lines.push(["Nhân sự", "Vai trò trong bài", "Bài", "Hạng", "Trạng thái", "Tháng mục tiêu", "Hạn gần nhất"].map(esc).join(","));
     for (const p of list) for (const { a, how } of p.items) {

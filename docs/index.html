@@ -156,6 +156,14 @@
       </section>
     </section>
 
+    <section class="card review-box" id="reviewBox" hidden>
+      <div class="card-head">
+        <h3 id="reviewTitle">Bài chờ duyệt</h3>
+        <span class="muted small">Người viết gửi bản thảo hoặc bản sửa. Mở bài để tải file, ghi nhận xét, rồi duyệt nộp hoặc yêu cầu sửa.</span>
+      </div>
+      <ul class="remind-list" id="reviewPending"></ul>
+    </section>
+
     <section class="card remind-box" id="remindBox" hidden>
       <div class="card-head">
         <h3 id="remindTitle">Nên nhắc người phụ trách</h3>
@@ -279,6 +287,26 @@
           </div>
           <div id="revRows"></div>
           <p class="hint" id="statusHint"></p>
+        </fieldset>
+        <fieldset class="span2 files-box" id="filesBox">
+          <legend>Bản thảo, revision và gửi duyệt</legend>
+          <p class="hint" id="filesNote"></p>
+          <div class="files-body" id="filesBody" hidden>
+            <div class="file-up">
+              <label>Vòng<select id="fileRound"></select></label>
+              <label>Loại file<select id="fileKind"></select></label>
+              <label class="grow">Ghi chú (không bắt buộc)<input id="fileNote" maxlength="1000" placeholder="Ví dụ: bản sửa theo nhận xét phản biện 2"></label>
+              <label class="grow">File<input type="file" id="fileInput"></label>
+              <button type="button" class="btn primary" id="btnUpload">Tải lên</button>
+            </div>
+            <p class="hint" id="fileLimit"></p>
+            <div id="fileList"></div>
+            <div class="review-send" id="reviewSend">
+              <label class="grow">Lời nhắn cho Quản trị<textarea id="reviewMsg" rows="2" maxlength="3000" placeholder="Ví dụ: em gửi bản nộp, nhờ anh xem phần kết luận"></textarea></label>
+              <button type="button" class="btn cta" id="btnRequestReview" disabled>Gửi Quản trị duyệt</button>
+            </div>
+            <div id="reviewList"></div>
+          </div>
         </fieldset>
         <label>Tính vào mục tiêu tháng
           <input name="goal_month" type="month">
@@ -512,6 +540,7 @@
             <th>Nhân sự</th><th class="num">Số bài</th><th class="num">Ý tưởng / đang viết</th><th class="num">Đã nộp, chờ / phản biện</th>
             <th class="num">Cần sửa</th><th class="num">Chấp nhận / đăng</th><th class="num">Từ chối</th><th class="num">Q1 / Q2</th>
             <th class="num">Quá hạn</th><th class="num">Đúng hạn</th>
+            <th class="num" title="Số lần gửi Quản trị duyệt (không tính lần rút lại)">Gửi duyệt</th><th class="num" title="Số lần Quản trị trả về yêu cầu sửa thêm">Phải sửa lại</th>
           </tr></thead>
           <tbody id="kpiRows"></tbody>
         </table>

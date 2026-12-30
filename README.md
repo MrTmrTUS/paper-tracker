@@ -84,6 +84,17 @@ Mỗi bài có các **mốc**: ngày có ý tưởng, bắt đầu viết, dự 
 
 Khung **Việc sắp tới** ở đầu trang liệt kê các hạn còn mở trong 30 ngày (xong bản thảo, nộp bài, nộp bản sửa), hạn quá hạn hiện đỏ; bấm vào để mở bài. Cột trạng thái trong bảng cũng ghi hạn gần nhất của từng bài.
 
+### Bản thảo, revision và gửi duyệt
+
+Có ở bản dùng chung. Cần chạy lại `supabase/setup.sql` (bản mới) một lần: tệp tạo thêm bảng `paper_files`, `paper_reviews` và kho file riêng tư `paper-files` trên Supabase Storage.
+
+1. Mở một bài, xuống mục **Bản thảo, revision và gửi duyệt**. Chọn vòng (Bản nộp lần đầu hoặc Vòng sửa 1, 2…), loại file (bản thảo, bản nộp tạp chí, nhận xét phản biện, thư quyết định, bản sửa, thư trả lời phản biện), chọn file rồi bấm **Tải lên**. Mỗi lần tải là một phiên bản mới v1, v2…, không ghi đè bản cũ.
+2. Tick các file cần duyệt, ghi lời nhắn, bấm **Gửi Quản trị duyệt**. Người gửi rút lại được khi chưa có ai duyệt.
+3. Quản trị và Boss thấy thẻ **Bài chờ duyệt** ở trang chính. Mở bài, tải file về, ghi nhận xét, bấm **Duyệt nộp** hoặc **Cần sửa thêm**. Người gửi nhận lời nhắc trong app kèm nhận xét.
+4. Sau khi duyệt, ai nộp lên tạp chí thì ghi ngày nộp (hoặc ngày nộp lại ở vòng sửa) như trước.
+
+Quyền: thành viên chỉ tải lên và tải xuống file của bài được giao; Quản trị và Boss xem được hết; chỉ Quản trị xóa được file. File và tên file được mã hóa bằng mật khẩu nhóm trước khi tải lên, Supabase không đọc được. Gói miễn phí của Supabase có 1 GB lưu file và mỗi file tối đa 50 MB (app chặn ở 48 MB vì phần mã hóa); file lớn hơn để trên Google Drive và dán link vào ghi chú. KPI nhân sự có thêm số lần gửi duyệt và số lần phải sửa lại.
+
 ### Nhắc việc cho người phụ trách
 
 Mỗi bài có ô **Người phụ trách viết** (tên, email). Khung **Việc sắp tới** có mục **Nên nhắc người phụ trách** (chỉ quản trị thấy): các hạn còn 7 ngày trở xuống hoặc đã quá hạn, chưa nhắc trong 2 ngày qua. Nội dung lời nhắc soạn sẵn (tên bài, việc, hạn, link app) và sửa được trước khi gửi. Mỗi gợi ý có:

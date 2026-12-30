@@ -422,6 +422,51 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   assert($(w, "#btnLucky").classList.contains("manager-only"), "thành viên không có tab Ngày đẹp");
   assert($(w, "#btnKpi").classList.contains("manager-only"), "thành viên không có tab KPI nhân sự");
   assert.match($(w, "#storageNote").textContent, /chỉ hiện bài được giao/);
+
+  // 10d2. b tải bản thảo lên bài được giao (mã hóa), gửi Quản trị duyệt.
+  w.document.querySelector("#rows tr").click();
+  await waitFor(() => !$(w, "#filesBody").hidden && /Chưa có file/.test($(w, "#fileList").textContent), "mục bản thảo của b");
+  const SECRET_TEXT = "Noi dung ban thao bi mat 2027";
+  const putFile = (name, text) => {
+    const file = new w.File([text], name, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+    Object.defineProperty($(w, "#fileInput"), "files", { value: [file], configurable: true });
+  };
+  putFile("ban-thao-cua-B.docx", SECRET_TEXT);
+  $(w, "#fileNote").value = "bản đầu tiên";
+  $(w, "#btnUpload").click();
+  await waitFor(() => /v1/.test($(w, "#fileList").textContent) && /ban-thao-cua-B\.docx/.test($(w, "#fileList").textContent), "b tải lên v1").catch((e) => { throw new Error(e.message + " / " + $(w, "#fileList").textContent + " / toast: " + $(w, "#toast").textContent); });
+  assert.match($(w, "#fileList").textContent, /Bản nộp lần đầu|Vòng sửa 1/);
+  assert(![...w.document.querySelectorAll("#fileList button")].some((x) => x.textContent === "Xóa"), "thành viên không có nút xóa file");
+  let df = await dump();
+  assert.strictEqual(df.files.length, 1);
+  assert.strictEqual(df.files[0].uploaded_by, "b@test.com");
+  assert(!JSON.stringify(df.files).includes("ban-thao-cua-B"), "tên file được mã hóa");
+  const objs = Object.values(df.objects);
+  assert.strictEqual(objs.length, 1);
+  assert(!objs[0].includes(SECRET_TEXT), "nội dung file được mã hóa trên kho");
+  // Tải bản 2, tick cả hai rồi gửi duyệt.
+  putFile("ban-thao-cua-B-v2.docx", SECRET_TEXT + " v2");
+  $(w, "#fileKind").value = "submission";
+  $(w, "#btnUpload").click();
+  await waitFor(() => /v2/.test($(w, "#fileList").textContent), "b tải lên v2");
+  assert(!$(w, "#btnRequestReview").disabled, "file vừa tải được tick sẵn");
+  $(w, "#reviewMsg").value = "Nhờ anh xem phần kết luận";
+  $(w, "#btnRequestReview").click();
+  await waitFor(() => /Chờ duyệt/.test($(w, "#reviewList").textContent), "b gửi duyệt");
+  assert.match($(w, "#reviewList").textContent, /v2 ban-thao-cua-B-v2\.docx.*v1 ban-thao-cua-B\.docx|v1 ban-thao-cua-B\.docx.*v2/s);
+  assert([...w.document.querySelectorAll("#reviewList button")].some((x) => x.textContent === "Rút lại"), "người gửi rút lại được");
+  assert(!w.document.querySelector("#reviewList textarea"), "thành viên không duyệt được");
+  df = await dump();
+  assert.strictEqual(df.reviews.length, 1);
+  assert.strictEqual(df.reviews[0].status, "pending");
+  assert(!JSON.stringify(df.reviews).includes("kết luận"), "lời nhắn được mã hóa");
+  assert($(w, "#reviewBox").hidden, "thành viên không có thẻ Bài chờ duyệt");
+  // b không tải lên được bài không được giao (máy chủ chặn).
+  const bTok = JSON.parse(w.localStorage.getItem("paper-tracker-session") || "{}").access_token;
+  const other = df.articles.find((x) => !(x.assignees || []).includes("b@test.com"));
+  const sneak = await fetch(`${MOCK}/storage/v1/object/paper-files/${other.id}/11111111-1111-1111-1111-111111111111`, { method: "POST", headers: { apikey: "test-anon-key", Authorization: "Bearer " + bTok }, body: "x" });
+  assert.notStrictEqual(sneak.status, 200, "b không tải file vào bài của người khác");
+  $(w, "#articleDialog").close();
   w.close();
 
   // 10e. d (boss) vào bằng link mời: thấy mọi bài, phí và thưởng, KHÔNG thấy chi nhân sự và nhận ròng.
@@ -449,6 +494,43 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   await submit(w, "#articleForm", () => !$(w, "#articleDialog").open, "boss sửa bài");
   dd = await dump();
   assert.strictEqual(dd.staffpay.length, 2, "boss sửa bài không xóa chi trả của admin");
+  // Boss duyệt bài: thấy thẻ Bài chờ duyệt, tải file về đọc được, yêu cầu sửa kèm nhận xét.
+  w.document.querySelector('[data-view="all"]').click();
+  await waitFor(() => !$(w, "#reviewBox").hidden, "thẻ Bài chờ duyệt của boss");
+  assert.match($(w, "#reviewPending").textContent, /Bài chung bí mật.*Bạn B gửi.*v2, v1|Bài chung bí mật.*v1, v2/s);
+  let blobs = [];
+  w.URL.createObjectURL = (b) => { blobs.push(b); return "blob:x"; };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () { w.__downloads = (w.__downloads || []).concat(this.download); };
+  [...w.document.querySelectorAll("#reviewPending button")].find((x) => x.textContent === "Mở bài để duyệt").click();
+  await waitFor(() => w.document.querySelectorAll("#fileList .file-row").length === 2, "boss thấy 2 file");
+  const v1row = [...w.document.querySelectorAll("#fileList .file-row")].find((r) => r.textContent.includes("v1"));
+  [...v1row.querySelectorAll("button")].find((x) => x.textContent === "Tải xuống").click();
+  await waitFor(() => blobs.length === 1, "boss tải file");
+  const blobText = await new Promise((res) => { const r = new w.FileReader(); r.onload = () => res(r.result); r.readAsText(blobs[0]); });
+  assert.deepStrictEqual(w.__downloads, ["ban-thao-cua-B.docx"], "tải về đúng tên file gốc");
+  assert.strictEqual(blobText, "Noi dung ban thao bi mat 2027", "giải mã đúng nội dung file");
+  assert(![...w.document.querySelectorAll("#fileList button")].some((x) => x.textContent === "Xóa"), "boss không xóa được file");
+  const rvItem = w.document.querySelector("#reviewList .review-item");
+  rvItem.querySelector("textarea").value = "Sửa lại hình 3 rồi gửi lại nhé";
+  [...rvItem.querySelectorAll("button")].find((x) => x.textContent === "Cần sửa thêm").click();
+  await waitFor(() => /Cần sửa thêm/.test($(w, "#reviewList .rv-pill").textContent), "boss yêu cầu sửa");
+  assert.match($(w, "#reviewList").textContent, /Nhận xét: Sửa lại hình 3/);
+  await waitFor(() => $(w, "#reviewBox").hidden, "hết bài chờ duyệt");
+  dd = await dump();
+  assert.strictEqual(dd.reviews[0].status, "changes");
+  assert.strictEqual(dd.reviews[0].decided_by, "d@test.com");
+  const toB = dd.reminders.filter((r) => r.to_email === "b@test.com");
+  assert(toB.length >= 2, "b nhận lời nhắc về kết quả duyệt");
+  $(w, "#articleDialog").close();
+  // KPI: b có 1 lần gửi duyệt, 1 lần phải sửa lại.
+  $(w, "#btnKpi").click();
+  w.document.querySelector('[data-kpi-range="all"]').click();
+  const kb = [...w.document.querySelectorAll("#kpiRows .kpi-row")].find((r) => r.textContent.includes("Bạn B"));
+  const cells = [...kb.querySelectorAll("td")].map((t) => t.textContent);
+  assert.deepStrictEqual(cells.slice(-2), ["1", "1"], "KPI gửi duyệt / phải sửa: " + cells.join("|"));
+  $(w, "#btnKpiBack").click();
+  await waitFor(() => shown(w, "#mainView"), "về danh sách từ KPI");
   // Boss không đụng được quyền quản trị.
   $(w, "#btnMembers").click();
   await waitFor(() => shown(w, "#adminView") && w.document.querySelectorAll("#memberList tr").length === 4, "tab Quản trị của boss");

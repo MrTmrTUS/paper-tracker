@@ -614,6 +614,27 @@
     clear() { return this._tx("readwrite", (st) => st.clear()).catch(() => null); },
   };
 
+  /* ---------------- Bản thảo, revision ---------------- */
+  const FILE_BUCKET = "paper-files";
+  const FILE_MAX_MB = 48; // gói miễn phí Supabase: 50 MB mỗi file (đã trừ phần mã hóa)
+  const FILE_KINDS = [
+    ["draft", "Bản thảo"], ["submission", "Bản nộp tạp chí"], ["reviewer", "Nhận xét phản biện"],
+    ["decision", "Thư quyết định của tạp chí"], ["revision", "Bản sửa"], ["response", "Thư trả lời phản biện"], ["other", "Khác"],
+  ];
+  const REVIEW_STATUS = { pending: "Chờ duyệt", approved: "Đã duyệt nộp", changes: "Cần sửa thêm", cancelled: "Đã rút lại" };
+  const readBytes = (f) => (typeof f.arrayBuffer === "function" ? f.arrayBuffer() : new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new ValidationError("Không đọc được file trên máy."));
+    r.readAsArrayBuffer(f);
+  }));
+  function fileSize(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+    return (n / 1024 / 1024).toFixed(1).replace(".", ",") + " MB";
+  }
+
   /* ---------------- Dùng chung qua Supabase ---------------- */
   const SESSION_KEY = "paper-tracker-session";
 
@@ -1153,6 +1174,131 @@
     async removeMember(email) {
       await this._rest("DELETE", "members?email=eq." + encodeURIComponent(String(email).toLowerCase()));
     }
+
+    /* ---- bản thảo, revision (file mã hóa trong kho paper-files) ---- */
+    _filesErr(e) {
+      if (/does not exist|PGRST205|could not find the table|schema cache/i.test(String(e && e.message))) {
+        return new ValidationError("Supabase chưa có phần bản thảo. Quản trị chạy lại supabase/setup.sql (bản mới) rồi thử lại.");
+      }
+      return e;
+    }
+    async _storage(method, path, body) {
+      await this._ensureFresh();
+      const headers = { apikey: this.key, Authorization: "Bearer " + this.session.access_token };
+      if (body !== undefined) { headers["Content-Type"] = "application/octet-stream"; headers["x-upsert"] = "false"; }
+      let res;
+      try {
+        res = await fetch(`${this.url}/storage/v1/object/${method === "GET" ? "authenticated/" : ""}${FILE_BUCKET}/${path}`, { method, headers, body });
+      } catch (e) {
+        throw new ValidationError("Không kết nối được kho file trên Supabase. Kiểm tra mạng rồi thử lại.");
+      }
+      if (!res.ok) {
+        const out = await res.json().catch(() => ({}));
+        const raw = String(out.message || out.error || "");
+        if (res.status === 413 || /too large|exceeded the maximum/i.test(raw)) throw new ValidationError(`File quá lớn. Mỗi file tối đa ${FILE_MAX_MB} MB.`);
+        if (/bucket not found/i.test(raw)) throw new ValidationError("Supabase chưa có kho file paper-files. Quản trị chạy lại supabase/setup.sql (bản mới).");
+        if (res.status === 403 || /row-level security|unauthorized/i.test(raw)) throw new ValidationError("Bạn không có quyền với file của bài này.");
+        if (res.status === 404 || /not found/i.test(raw)) throw new ValidationError("Không tìm thấy file trong kho.");
+        throw new ValidationError(raw ? `Lỗi kho file: ${raw}` : `Lỗi kho file ${res.status}`);
+      }
+      return res;
+    }
+    async _openFile(r) {
+      let meta = {};
+      try { meta = await unsealJson(this._needKey(), r.payload, "pt1:file:" + r.id); } catch (e) { meta = { name: "(không giải mã được)" }; }
+      return {
+        id: r.id, article_id: r.article_id, round: r.round, kind: r.kind, version: r.version, size: r.size,
+        uploaded_by: r.uploaded_by, created_at: r.created_at,
+        name: String(meta.name || "file"), mime: String(meta.mime || ""), note: String(meta.note || ""),
+      };
+    }
+    async listFiles(articleId) {
+      let rows;
+      try { rows = await this._rest("GET", `paper_files?select=*&article_id=eq.${Number(articleId)}&order=version.desc`); } catch (e) { throw this._filesErr(e); }
+      return Promise.all((rows || []).map((r) => this._openFile(r)));
+    }
+    async uploadFile(articleId, file, opts = {}) {
+      const key = this._needKey();
+      if (!file || !file.name) throw new ValidationError("Chọn file cần tải lên.");
+      if (file.size > FILE_MAX_MB * 1024 * 1024) throw new ValidationError(`File quá lớn (${fileSize(file.size)}). Mỗi file tối đa ${FILE_MAX_MB} MB. File lớn hơn có thể để trên Google Drive và dán link vào ghi chú.`);
+      const kind = FILE_KINDS.some(([k]) => k === opts.kind) ? opts.kind : "other";
+      const round = Math.max(0, Math.min(20, Number(opts.round) || 0));
+      const id = global.crypto.randomUUID();
+      const iv = randomBytes(12);
+      const ct = await subtle().encrypt({ name: "AES-GCM", iv, additionalData: te.encode("pt1:filedata:" + id) }, key, await readBytes(file));
+      const blob = new Uint8Array(12 + ct.byteLength);
+      blob.set(iv, 0); blob.set(new Uint8Array(ct), 12);
+      const payload = await sealJson(key, {
+        name: String(file.name).slice(0, 300), mime: String(file.type || "").slice(0, 200), note: String(opts.note || "").trim().slice(0, 1000),
+      }, "pt1:file:" + id);
+      await this._storage("POST", `${Number(articleId)}/${id}`, blob);
+      let rows;
+      try {
+        rows = await this._rest("POST", "paper_files", { id, article_id: Number(articleId), round, kind, size: file.size, payload }, "return=representation");
+      } catch (e) {
+        throw this._filesErr(e);
+      }
+      return this._openFile(rows[0]);
+    }
+    async downloadFile(f) {
+      const res = await this._storage("GET", `${Number(f.article_id)}/${f.id}`);
+      const buf = new Uint8Array(await res.arrayBuffer());
+      let pt;
+      try {
+        pt = await subtle().decrypt({ name: "AES-GCM", iv: buf.subarray(0, 12), additionalData: te.encode("pt1:filedata:" + f.id) }, this._needKey(), buf.subarray(12));
+      } catch (e) {
+        throw new ValidationError("Không giải mã được file này (file hỏng hoặc khác mật khẩu nhóm).");
+      }
+      return new Blob([pt], { type: f.mime || "application/octet-stream" });
+    }
+    async deleteFile(f) {
+      if (!this.isFullAdmin) throw new ValidationError("Chỉ Quản trị xóa được file.");
+      await this._storage("DELETE", `${Number(f.article_id)}/${f.id}`).catch((e) => { if (!/Không tìm thấy/.test(e.message)) throw e; });
+      await this._rest("DELETE", `paper_files?id=eq.${f.id}`);
+    }
+    async _openReview(r) {
+      const key = this._needKey();
+      let req = {}, dec = {};
+      try { req = await unsealJson(key, r.request_payload, "pt1:review:req:" + r.article_id); } catch (e) { req = {}; }
+      if (r.decision_payload) { try { dec = await unsealJson(key, r.decision_payload, "pt1:review:dec:" + r.id); } catch (e) { dec = {}; } }
+      return {
+        id: r.id, article_id: r.article_id, round: r.round, file_ids: r.file_ids || [], status: r.status,
+        requested_by: r.requested_by, requested_at: r.requested_at, decided_by: r.decided_by || "", decided_at: r.decided_at || "",
+        message: String(req.message || ""), files: Array.isArray(req.files) ? req.files : [], title: String(req.title || ""),
+        comment: String(dec.comment || ""),
+      };
+    }
+    async listReviews() {
+      if (!this.dek) return [];
+      let rows;
+      try { rows = await this._rest("GET", "paper_reviews?select=*&order=requested_at.desc"); } catch (e) { return []; }
+      return Promise.all((rows || []).map((r) => this._openReview(r)));
+    }
+    async requestReview(articleId, data) {
+      const files = (data.files || []).slice(0, 20);
+      if (!files.length) throw new ValidationError("Tick ít nhất một file để gửi duyệt.");
+      const request_payload = await sealJson(this._needKey(), {
+        title: String(data.title || "").slice(0, 500), message: String(data.message || "").trim().slice(0, 3000),
+        files: files.map((f) => ({ id: f.id, version: f.version, name: String(f.name).slice(0, 300), kind: f.kind })),
+      }, "pt1:review:req:" + Number(articleId));
+      let rows;
+      try {
+        rows = await this._rest("POST", "paper_reviews", {
+          article_id: Number(articleId), round: Math.max(0, Math.min(20, Number(data.round) || 0)), file_ids: files.map((f) => f.id), request_payload,
+        }, "return=representation");
+      } catch (e) { throw this._filesErr(e); }
+      return this._openReview(rows[0]);
+    }
+    async decideReview(review, status, comment) {
+      if (!["approved", "changes", "cancelled"].includes(status)) throw new ValidationError("Quyết định không hợp lệ.");
+      const body = { status };
+      if (status !== "cancelled") {
+        body.decision_payload = await sealJson(this._needKey(), { comment: String(comment || "").trim().slice(0, 3000) }, "pt1:review:dec:" + review.id);
+      }
+      const rows = await this._rest("PATCH", `paper_reviews?id=eq.${Number(review.id)}`, body, "return=representation");
+      if (!rows || !rows.length) throw new ValidationError("Không cập nhật được yêu cầu duyệt (có thể đã có người duyệt trước).");
+      return this._openReview(rows[0]);
+    }
   }
 
   /* Khóa bí mật (service_role / sb_secret_) bỏ qua phân quyền: không bao giờ được để trên web. */
@@ -1197,7 +1343,7 @@
   global.PaperStore = {
     STATUSES, SUBMITTED, NOT_SUBMITTED, ACCEPTED, MONTH_RE, ValidationError,
     PROGRESS_DATES, REVISION_KINDS, cleanProgress, suggestStatus, openDeadlines, daysBetween, reminderSuggestions,
-    RANKS, RANK_LABEL, rankShown,
+    RANKS, RANK_LABEL, rankShown, FILE_KINDS, FILE_MAX_MB, REVIEW_STATUS, fileSize,
     cleanArticle, cleanJournal, normIssn, totals, toInt, evalMoney, isFormula, personnelCost, netAmount, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey, MIN_GROUP_PASS,
   };
 })(typeof window !== "undefined" ? window : globalThis);

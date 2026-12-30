@@ -254,6 +254,145 @@ $$;
 revoke all on function public.member_status() from anon, public;
 grant execute on function public.member_status() to authenticated;
 
+-- =====================================================================
+-- Bản thảo, revision và gửi duyệt
+-- File được MÃ HÓA trong trình duyệt bằng mật khẩu nhóm rồi mới tải lên kho "paper-files".
+-- Thành viên chỉ đọc / tải lên file của bài được giao; quản lý (admin, boss) thấy hết;
+-- chỉ admin xóa được file.
+-- =====================================================================
+
+-- Ai đang đăng nhập có được làm việc với bài này không.
+create or replace function public.can_see_article(aid bigint) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_admin() or exists (
+    select 1 from public.paper_articles a
+    where a.id = aid and public.is_member() and lower(auth.jwt() ->> 'email') = any (a.assignees));
+$$;
+-- Đường dẫn file trong kho: "<mã bài>/<mã file>". Trả về mã bài, hoặc null nếu sai dạng.
+create or replace function public.file_article(path text) returns bigint
+language sql immutable set search_path = public as $$
+  select case when path ~ '^[0-9]{1,18}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              then split_part(path, '/', 1)::bigint end;
+$$;
+
+create table if not exists public.paper_files (
+  id          uuid primary key,
+  article_id  bigint not null references public.paper_articles(id) on delete cascade,
+  round       integer not null default 0 check (round between 0 and 20),
+  kind        text not null check (kind in ('draft', 'submission', 'reviewer', 'revision', 'response', 'decision', 'other')),
+  version     integer not null default 0,
+  size        bigint not null check (size between 0 and 60000000),
+  payload     text not null check (payload like 'v1.%' and length(payload) <= 6000),
+  uploaded_by text not null default coalesce(lower(auth.jwt() ->> 'email'), ''),
+  created_at  timestamptz not null default now()
+);
+create index if not exists paper_files_article_idx on public.paper_files (article_id);
+
+-- Số phiên bản tự tăng trong từng bài (v1, v2, ...), ghi người tải và giờ tải.
+create or replace function public.files_stamp() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  perform pg_advisory_xact_lock(new.article_id);
+  new.version := coalesce((select max(version) from public.paper_files where article_id = new.article_id), 0) + 1;
+  new.uploaded_by := coalesce(lower(auth.jwt() ->> 'email'), '');
+  new.created_at := now();
+  return new;
+end $$;
+drop trigger if exists files_stamp on public.paper_files;
+create trigger files_stamp before insert on public.paper_files
+  for each row execute function public.files_stamp();
+
+-- Gửi duyệt: người viết gửi một hoặc vài phiên bản; quản lý duyệt nộp hoặc yêu cầu sửa.
+create table if not exists public.paper_reviews (
+  id               bigint generated always as identity primary key,
+  article_id       bigint not null references public.paper_articles(id) on delete cascade,
+  round            integer not null default 0 check (round between 0 and 20),
+  file_ids         uuid[] not null default '{}',
+  status           text not null default 'pending' check (status in ('pending', 'approved', 'changes', 'cancelled')),
+  request_payload  text not null check (request_payload like 'v1.%' and length(request_payload) <= 20000),
+  decision_payload text check (decision_payload is null or (decision_payload like 'v1.%' and length(decision_payload) <= 20000)),
+  requested_by     text not null default coalesce(lower(auth.jwt() ->> 'email'), ''),
+  requested_at     timestamptz not null default now(),
+  decided_by       text,
+  decided_at       timestamptz
+);
+create index if not exists paper_reviews_article_idx on public.paper_reviews (article_id);
+
+-- Người gửi chỉ tạo yêu cầu đang chờ và tự rút lại được; quyết định chỉ quản lý ghi.
+create or replace function public.guard_reviews() returns trigger
+language plpgsql set search_path = public as $$
+declare me text := coalesce(lower(auth.jwt() ->> 'email'), '');
+begin
+  if tg_op = 'INSERT' then
+    new.status := 'pending';
+    new.requested_by := me;
+    new.requested_at := now();
+    new.decision_payload := null;
+    new.decided_by := null;
+    new.decided_at := null;
+    return new;
+  end if;
+  if new.article_id <> old.article_id or new.round <> old.round or new.file_ids <> old.file_ids
+     or new.request_payload <> old.request_payload or new.requested_by <> old.requested_by
+     or new.requested_at <> old.requested_at then
+    raise exception 'Không sửa được nội dung yêu cầu duyệt đã gửi.';
+  end if;
+  if public.is_admin() then
+    if new.status <> old.status or new.decision_payload is distinct from old.decision_payload then
+      new.decided_by := me;
+      new.decided_at := now();
+    end if;
+    return new;
+  end if;
+  if old.requested_by = me and old.status = 'pending' and new.status = 'cancelled'
+     and new.decision_payload is not distinct from old.decision_payload then
+    new.decided_by := me;
+    new.decided_at := now();
+    return new;
+  end if;
+  raise exception 'Chỉ Quản trị hoặc Boss duyệt được bài.';
+end $$;
+drop trigger if exists reviews_guard on public.paper_reviews;
+create trigger reviews_guard before insert or update on public.paper_reviews
+  for each row execute function public.guard_reviews();
+
+alter table public.paper_files   enable row level security;
+alter table public.paper_reviews enable row level security;
+drop policy if exists files_read   on public.paper_files;
+drop policy if exists files_insert on public.paper_files;
+drop policy if exists files_delete on public.paper_files;
+create policy files_read   on public.paper_files for select to authenticated using (public.can_see_article(article_id));
+create policy files_insert on public.paper_files for insert to authenticated with check (public.can_see_article(article_id));
+create policy files_delete on public.paper_files for delete to authenticated using (public.is_full_admin());
+drop policy if exists reviews_read   on public.paper_reviews;
+drop policy if exists reviews_insert on public.paper_reviews;
+drop policy if exists reviews_update on public.paper_reviews;
+drop policy if exists reviews_delete on public.paper_reviews;
+create policy reviews_read   on public.paper_reviews for select to authenticated using (public.can_see_article(article_id));
+create policy reviews_insert on public.paper_reviews for insert to authenticated with check (public.can_see_article(article_id));
+create policy reviews_update on public.paper_reviews for update to authenticated
+  using (public.can_see_article(article_id)) with check (public.can_see_article(article_id));
+create policy reviews_delete on public.paper_reviews for delete to authenticated using (public.is_full_admin());
+revoke all on public.paper_files, public.paper_reviews from anon, authenticated;
+grant select, insert, delete on public.paper_files to authenticated;
+grant select, insert, update, delete on public.paper_reviews to authenticated;
+revoke all on function public.can_see_article(bigint) from anon, public;
+grant execute on function public.can_see_article(bigint), public.file_article(text) to authenticated;
+
+-- Kho file riêng tư "paper-files", mỗi file tối đa 50 MB (giới hạn gói miễn phí của Supabase).
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('paper-files', 'paper-files', false, 52428800)
+on conflict (id) do update set public = false, file_size_limit = 52428800;
+drop policy if exists paper_files_read   on storage.objects;
+drop policy if exists paper_files_insert on storage.objects;
+drop policy if exists paper_files_delete on storage.objects;
+create policy paper_files_read on storage.objects for select to authenticated
+  using (bucket_id = 'paper-files' and public.can_see_article(public.file_article(name)));
+create policy paper_files_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'paper-files' and public.can_see_article(public.file_article(name)));
+create policy paper_files_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'paper-files' and public.is_full_admin());
+
 -- Người quản trị đầu tiên. SỬA EMAIL Ở ĐÂY rồi mới chạy lần đầu.
 -- Khi nhóm đã có quản trị, dòng này không làm gì, nên chạy lại cả tệp để cập nhật là an toàn.
 insert into public.members (email, name, role)
