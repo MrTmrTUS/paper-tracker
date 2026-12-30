@@ -385,15 +385,38 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   assert.match($(w, "#luckyWho").textContent, /Bính Tý.*Giản Hạ Thủy/);
   assert.strictEqual(w.document.querySelectorAll("#luckyRows tr").length, 8);
   assert.match($(w, "#luckyRows").textContent, /Nhâm Ngọ.*xung tuổi/s);
-  await submit(w, "#luckyForm", () => !$(w, "#luckyResultCard").hidden, "Gemini trả lời");
-  assert(!$(w, "#luckyText").textContent.includes("**"), "bỏ ký hiệu markdown");
-  assert.match($(w, "#luckyText").textContent, /2026-12-29/);
-  const ask = (await dump()).gemini.at(-1);
+  // Kiểm tra kết nối.
+  $(w, "#btnGeminiPing").click();
+  await waitFor(() => /Kết nối tốt: gemini-gia-lap/.test($(w, "#chatStatus").textContent), "kiểm tra kết nối Gemini");
+  // Bắt đầu chat: câu trả lời chạy dần vào khung chat.
+  await submit(w, "#luckyForm", () => w.document.querySelectorAll("#chatLog .chat-msg.model").length === 1 && !w.document.querySelector("#chatLog .typing"), "Gemini trả lời");
+  const firstAns = w.document.querySelector("#chatLog .chat-msg.model").textContent;
+  assert(!firstAns.includes("**"), "bỏ ký hiệu markdown");
+  assert.match(firstAns, /2026-12-29/);
+  assert.match($(w, "#chatStatus").textContent, /gemini-gia-lap trả lời sau/);
+  let ask = (await dump()).gemini.at(-1);
+  assert.strictEqual(ask.mode, "chat"); assert.strictEqual(ask.stream, true);
   assert.strictEqual(ask.birth_date, "1996-05-10");
   assert.strictEqual(ask.days.length, 8);
+  assert.strictEqual(ask.messages.length, 1);
   assert(!JSON.stringify(ask).includes("Bạn C") && !JSON.stringify(ask).includes("Bài riêng"), "không gửi tên tác giả, tên bài");
+  // Hỏi tiếp: gửi kèm cả lịch sử.
+  $(w, "#chatInput").value = "Ngày 29/12 giờ nào đẹp?";
+  $(w, "#chatForm").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await waitFor(() => w.document.querySelectorAll("#chatLog .chat-msg.model").length === 2 && !w.document.querySelector("#chatLog .typing"), "Gemini trả lời lượt 2");
+  assert.match(w.document.querySelectorAll("#chatLog .chat-msg.model")[1].textContent, /giờ Ngọ là đẹp/);
+  ask = (await dump()).gemini.at(-1);
+  assert.deepStrictEqual(ask.messages.map((m) => m.role), ["user", "model", "user"]);
+  // Lỗi: hiện trong khung chat, câu hỏi trả lại ô nhập.
+  $(w, "#chatInput").value = "lỗi thử";
+  $(w, "#chatForm").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await waitFor(() => w.document.querySelector("#chatLog .chat-msg.error"), "báo lỗi");
+  assert.match(w.document.querySelector("#chatLog .chat-msg.error").textContent, /hết lượt dùng/);
+  assert.strictEqual($(w, "#chatInput").value, "lỗi thử");
+  assert.strictEqual(w.document.querySelectorAll("#chatLog .chat-msg.user").length, 2, "câu hỏi lỗi không nằm trong lịch sử");
+  $(w, "#chatInput").value = "";
   $(w, "#btnLuckySave").click();
-  await waitFor(() => /Đã lưu lời tư vấn/.test($(w, "#toast").textContent), "lưu vào ghi chú");
+  await waitFor(() => /Đã lưu đoạn chat/.test($(w, "#toast").textContent), "lưu vào ghi chú");
   $(w, "#btnLuckyBack").click();
   // KPI nhân sự với dữ liệu nhóm: người phụ trách lấy tên từ danh sách thành viên.
   $(w, "#btnKpi").click();
@@ -406,7 +429,7 @@ const GROUP2 = "mat-khau-nhom-moi-2027";
   w.document.querySelector('[data-view="all"]').click();
   await sleep(200);
   [...w.document.querySelectorAll("#rows tr")].find((r) => r.textContent.includes("Bài riêng của C")).click();
-  assert.match($(w, "#articleForm").elements.info.value, /\[Ngày đẹp nộp bài, Gemini tư vấn .*tác giả Bạn C\]/);
+  assert.match($(w, "#articleForm").elements.info.value, /\[Ngày đẹp nộp bài, chat với Gemini .*tác giả Bạn C\]\nHỏi: .*Gemini: .*giờ Ngọ/s);
   $(w, "#articleDialog").close();
   w.close();
 

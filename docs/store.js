@@ -757,13 +757,22 @@
     async _ensureFresh(force) {
       if (!this.session) throw new ValidationError("Bạn cần đăng nhập.");
       if (!force && this.session.expires_at - 60 > Date.now() / 1000) return;
-      try {
-        const out = await this._auth("POST", "token?grant_type=refresh_token", { refresh_token: this.session.refresh_token });
-        this._setSession(out);
-      } catch (e) {
-        this._clearSession();
-        throw new ValidationError("Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.");
-      }
+      // Nhiều yêu cầu cùng lúc chỉ làm mới phiên một lần (refresh token chỉ dùng được một lần).
+      if (this._refreshing) return this._refreshing;
+      const used = this.session.refresh_token;
+      this._refreshing = (async () => {
+        try {
+          const out = await this._auth("POST", "token?grant_type=refresh_token", { refresh_token: used });
+          this._setSession(out);
+        } catch (e) {
+          if (this.session && this.session.refresh_token !== used) return; // phiên khác đã làm mới xong
+          this._clearSession();
+          throw new ValidationError("Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.");
+        } finally {
+          this._refreshing = null;
+        }
+      })();
+      return this._refreshing;
     }
     async _rest(method, path, body, prefer, retried) {
       await this._ensureFresh();
@@ -1132,23 +1141,52 @@
       await this._rest("POST", "paper_reminders", { to_email: to, payload }, "return=minimal");
     }
     /* Gửi email qua hàm send-reminder trên Supabase (quản trị). messages: [{to, name, subject, text}] */
-    /* Tab Ngày đẹp: hỏi Gemini qua hàm ask-gemini trên Supabase (khóa Gemini nằm ở đó). */
-    async askGemini(payload) {
+    /* Tab Ngày đẹp: chat với Gemini qua hàm ask-gemini trên Supabase (khóa Gemini nằm ở đó).
+     * opts.onText(đoạn chữ) nhận câu trả lời chạy dần; opts.signal để dừng. Trả về { text, model }. */
+    async askGemini(payload, opts = {}) {
       await this._ensureFresh();
       let res;
       try {
         res = await fetch(`${this.url}/functions/v1/ask-gemini`, {
-          method: "POST",
+          method: "POST", signal: opts.signal,
           headers: { apikey: this.key, Authorization: "Bearer " + this.session.access_token, "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
       } catch (e) {
-        throw new ValidationError("Không gọi được hàm ask-gemini. Kiểm tra đã cài hàm và ALLOWED_ORIGINS trên Supabase.");
+        if (e && e.name === "AbortError") throw e;
+        throw new ValidationError("Không gọi được hàm ask-gemini. Kiểm tra hàm đã Deploy với đúng tên ask-gemini, và secret ALLOWED_ORIGINS có " + location.origin + ".");
       }
-      const out = await res.json().catch(() => ({}));
-      if (res.status === 404) throw new ValidationError("Chưa cài hàm ask-gemini trên Supabase (xem README, mục Ngày đẹp nộp bài).");
-      if (!res.ok) throw new ValidationError(out.error || out.message || `Hỏi Gemini lỗi ${res.status}`);
-      return out; // { text, model }
+      if (res.status === 404) throw new ValidationError("Chưa có hàm ask-gemini trên Supabase (tên hàm phải đúng là ask-gemini, xem README mục Ngày đẹp nộp bài).");
+      const type = res.headers.get("content-type") || "";
+      if (!res.ok || !/event-stream/.test(type) || !res.body || !res.body.getReader) {
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok) throw new ValidationError(out.error || out.message || `Hỏi Gemini lỗi ${res.status}`);
+        if (out.text && opts.onText) opts.onText(String(out.text));
+        return out; // { text, model } hoặc { ok, model, ms } khi kiểm tra kết nối
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "", text = "", model = "", err = "";
+      const take = (chunk) => {
+        for (const line of chunk.split(/\r?\n/)) {
+          if (!line.startsWith("data:")) continue;
+          let o;
+          try { o = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+          if (o.t) { text += o.t; if (opts.onText) opts.onText(o.t); }
+          if (o.error) err = o.error;
+          if (o.done) model = o.model || model;
+        }
+      };
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const cut = buf.lastIndexOf("\n\n");
+        if (cut >= 0) { take(buf.slice(0, cut)); buf = buf.slice(cut + 2); }
+      }
+      take(buf + dec.decode());
+      if (err && !text) throw new ValidationError(err);
+      return { text, model, warning: err };
     }
     async sendEmails(messages) {
       await this._ensureFresh();

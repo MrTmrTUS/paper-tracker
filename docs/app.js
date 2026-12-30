@@ -1460,7 +1460,12 @@
     $("#luckyForm").addEventListener("submit", askLucky);
     $("#luckyForm").addEventListener("change", (e) => { if (e.target.name === "article") pickLuckyArticle(); else renderLucky(); });
     $("#btnLuckySave").addEventListener("click", saveLucky);
-    $("#btnLuckyCopy").addEventListener("click", () => copyText($("#luckyText").textContent));
+    $("#btnLuckyCopy").addEventListener("click", () => copyText(chatTranscript(), "Đã sao chép đoạn chat."));
+    $("#btnGeminiPing").addEventListener("click", pingGemini);
+    $("#chatForm").addEventListener("submit", (e) => { e.preventDefault(); const t = $("#chatInput").value; $("#chatInput").value = ""; sendChat(t); });
+    $("#chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#chatForm").requestSubmit ? $("#chatForm").requestSubmit() : $("#chatForm").dispatchEvent(new Event("submit", { cancelable: true })); } });
+    $("#btnChatStop").addEventListener("click", () => { if (chat.ctrl) chat.ctrl.abort(); });
+    $("#btnChatNew").addEventListener("click", () => { chat.messages = []; $("#chatStatus").textContent = ""; renderChat(); });
     $("#btnLookup").addEventListener("click", () => openJournal(true));
     $("#journalForm").addEventListener("submit", runLookup);
     $("#jlBack").addEventListener("click", () => { showResults(); renderResults(); });
@@ -1953,7 +1958,6 @@
 
   /* ---------------- tab Ngày đẹp nộp bài ---------------- */
   const L = window.PaperLucky;
-  let luckyResult = null;
   function luckyInputs() {
     const f = $("#luckyForm");
     const who = L.person(f.elements.birth.value);
@@ -2002,48 +2006,141 @@
     }
     renderLucky();
   }
-  async function askLucky(e) {
-    e.preventDefault();
+  /* Chat với Gemini: mỗi lượt gửi kèm bối cảnh (ngày sinh, bảng ngày) đang có trên trang. */
+  const chat = { messages: [], busy: false, ctrl: null, timer: null, author: "", articleId: "", model: "" };
+  const cleanAi = (t) => String(t || "").replace(/\*\*/g, "").replace(/^#+\s*/gm, "");
+  function luckyContext() {
     const { f, who, days } = luckyInputs();
-    $("#luckyError").textContent = "";
-    if (!who) return ($("#luckyError").textContent = "Nhập ngày sinh của tác giả đứng đầu.");
-    if (!days.length) return ($("#luckyError").textContent = "Chọn khoảng ngày hợp lệ (đến ngày không trước từ ngày).");
-    if (state.store.kind !== "cloud") return ($("#luckyError").textContent = "Hỏi Gemini cần bản dùng chung (Supabase). Bảng lịch bên dưới vẫn dùng được.");
-    const btn = $("#btnLuckyAsk");
-    btn.disabled = true; btn.textContent = "Đang hỏi Gemini…";
+    if (!who) throw new S.ValidationError("Nhập ngày sinh của tác giả đứng đầu ở trên trước.");
+    if (!days.length) throw new S.ValidationError("Chọn khoảng ngày hợp lệ ở trên (đến ngày không trước từ ngày).");
+    return {
+      birth_date: f.elements.birth.value, birth_hour: f.elements.hour.value, gender: f.elements.gender.value,
+      birth_lunar: `${who.lunar.day}/${who.lunar.month}/${who.lunar.year}`, tuoi: who.tuoi, menh: who.menh,
+      note: f.elements.note.value.trim().slice(0, 300),
+      days: days.map((d) => ({ date: d.date, thu: d.thu, lunar: d.lunar, canchi: d.canchi, napam: d.napam, sao: d.sao, hoangdao: d.hoangdao, xung: d.xung, hop: d.hop, gio: d.gio })),
+    };
+  }
+  function renderChat() {
+    const log = $("#chatLog");
+    const items = chat.messages.map((m) => el("div", { class: `chat-msg ${m.role}${m.typing ? " typing" : ""}${m.error ? " error" : ""}` },
+      el("span", { class: "who", text: m.error ? "Lỗi" : m.role === "user" ? "Bạn" : "Gemini" }), m.text));
+    chat.empty = chat.empty || $("#chatEmpty");
+    log.replaceChildren(...(items.length ? items : [chat.empty]));
+    log.scrollTop = log.scrollHeight;
+    const has = chat.messages.some((m) => m.role === "model" && !m.error && m.text);
+    $("#btnLuckyCopy").disabled = !has;
+    $("#btnChatNew").disabled = chat.busy || !chat.messages.length;
+    $("#btnLuckySave").hidden = !has || !chat.articleId;
+    $("#btnChatSend").disabled = chat.busy;
+    $("#btnLuckyAsk").disabled = chat.busy;
+    $("#btnChatStop").hidden = !chat.busy;
+  }
+  async function sendChat(text) {
+    if (chat.busy) return;
+    text = String(text || "").trim();
+    if (!text) return;
+    if (state.store.kind !== "cloud") { $("#chatStatus").textContent = "Chat với Gemini cần bản dùng chung (Supabase). Bảng lịch bên dưới vẫn dùng được."; return; }
+    let context;
+    try { context = luckyContext(); } catch (e) { $("#chatStatus").textContent = e.message; return; }
+    const f = $("#luckyForm");
+    chat.author = f.elements.author.value.trim();
+    chat.articleId = f.elements.article.value;
+    chat.messages = chat.messages.filter((m) => !m.error);
+    const user = { role: "user", text };
+    const reply = { role: "model", text: "", typing: true };
+    chat.messages.push(user, reply);
+    chat.busy = true;
+    chat.ctrl = new AbortController();
+    const t0 = Date.now();
+    let first = false, stopped = false, timedOut = false;
+    const tick = () => {
+      const sec = Math.round((Date.now() - t0) / 1000);
+      $("#chatStatus").textContent = first ? `Gemini đang trả lời… ${sec} giây` : `Đang chờ Gemini… ${sec} giây`;
+      if (!first && sec >= 90) { timedOut = true; chat.ctrl.abort(); }
+    };
+    chat.timer = setInterval(tick, 1000);
+    tick();
+    renderChat();
     try {
-      const out = await state.store.askGemini({
-        birth_date: f.elements.birth.value, birth_hour: f.elements.hour.value, gender: f.elements.gender.value,
-        birth_lunar: `${who.lunar.day}/${who.lunar.month}/${who.lunar.year}`, tuoi: who.tuoi, menh: who.menh,
-        note: f.elements.note.value.trim().slice(0, 300),
-        days: days.map((d) => ({ date: d.date, thu: d.thu, lunar: d.lunar, canchi: d.canchi, napam: d.napam, sao: d.sao, hoangdao: d.hoangdao, xung: d.xung, hop: d.hop, gio: d.gio })),
+      const history = chat.messages.filter((m) => !m.error && m !== reply && m.text).map((m) => ({ role: m.role, text: m.text }));
+      const out = await state.store.askGemini({ ...context, mode: "chat", stream: true, messages: history }, {
+        signal: chat.ctrl.signal,
+        onText: (t) => { first = true; reply.text = cleanAi(reply.text + t); renderChat(); },
       });
-      const text = String(out.text || "").replace(/\*\*|^#+\s*/gm, "");
-      luckyResult = { text, author: f.elements.author.value.trim(), articleId: f.elements.article.value, at: S.todayISO() };
-      $("#luckyText").textContent = text;
-      $("#luckyModel").textContent = `Trả lời bởi ${out.model || "Gemini"}, ${fmtDate(S.todayISO())}. Chỉ để tham khảo.`;
-      $("#btnLuckySave").hidden = !luckyResult.articleId;
-      $("#luckyResultCard").hidden = false;
-    } catch (err) {
-      $("#luckyError").textContent = err.message || String(err);
+      if (!reply.text) reply.text = cleanAi(out.text);
+      chat.model = out.model || chat.model;
+      reply.typing = false;
+      $("#chatStatus").textContent = `${out.model || "Gemini"} trả lời sau ${Math.round((Date.now() - t0) / 100) / 10} giây. Chỉ để tham khảo theo phong tục.${out.warning ? " " + out.warning : ""}`;
+    } catch (e) {
+      reply.typing = false;
+      stopped = e && e.name === "AbortError";
+      if (reply.text) {
+        reply.text += stopped ? (timedOut ? "\n(đã dừng vì quá lâu)" : "\n(đã dừng)") : "";
+        $("#chatStatus").textContent = stopped ? "Đã dừng." : e.message;
+      } else {
+        chat.messages = chat.messages.filter((m) => m !== reply && m !== user);
+        if (!stopped || timedOut) {
+          chat.messages.push({ role: "model", error: true, text: timedOut
+            ? "Gemini chưa trả lời sau 90 giây. Bấm Kiểm tra kết nối Gemini ở trên để xem lỗi nằm ở đâu, rồi gửi lại."
+            : e.message || String(e) });
+        }
+        $("#chatInput").value = text;
+        $("#chatStatus").textContent = stopped && !timedOut ? "Đã dừng, câu hỏi để lại trong ô nhập." : "Câu hỏi để lại trong ô nhập, bấm Gửi để thử lại.";
+      }
     } finally {
-      btn.disabled = false; btn.textContent = "Hỏi Gemini tư vấn";
+      clearInterval(chat.timer);
+      chat.busy = false;
+      chat.ctrl = null;
+      renderChat();
     }
   }
+  function askLucky(e) {
+    e.preventDefault();
+    $("#luckyError").textContent = "";
+    if (state.store.kind !== "cloud") { $("#luckyError").textContent = "Chat với Gemini cần bản dùng chung (Supabase). Bảng lịch bên dưới vẫn dùng được."; return; }
+    try { luckyContext(); } catch (err) { $("#luckyError").textContent = err.message; return; }
+    const note = $("#luckyForm").elements.note.value.trim();
+    chat.messages = [];
+    const ask = "Hãy tư vấn giúp mình ngày đẹp nộp bài trong bảng: ba ngày nên chọn nhất (ngày dương, ngày âm, lý do ngắn, khung giờ tốt), những ngày nên tránh và lý do." + (note ? "\nLưu ý thêm: " + note : "");
+    sendChat(ask);
+    const card = $("#luckyChatCard");
+    if (card.scrollIntoView) card.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  async function pingGemini() {
+    const st = state.store;
+    const out = $("#chatStatus");
+    if (st.kind !== "cloud") { out.textContent = "Chat với Gemini cần bản dùng chung (Supabase)."; return; }
+    const btn = $("#btnGeminiPing");
+    btn.disabled = true;
+    out.textContent = "Đang kiểm tra kết nối tới Gemini…";
+    const t0 = Date.now();
+    try {
+      const r = await st.askGemini({ mode: "ping" });
+      if (r && r.ok) out.textContent = `Kết nối tốt: ${r.model} trả lời "${r.text || "OK"}" sau ${Math.round((r.ms || Date.now() - t0) / 100) / 10} giây.`;
+      else out.textContent = "Hàm ask-gemini trên Supabase là bản cũ, chưa có chat. Dán lại tệp supabase/functions/ask-gemini/index.ts mới (xem README).";
+    } catch (e) {
+      out.textContent = "Chưa kết nối được: " + (e.message || String(e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  function chatTranscript() {
+    return chat.messages.filter((m) => !m.error && m.text).map((m) => (m.role === "user" ? "Hỏi: " : "Gemini: ") + m.text.trim()).join("\n\n");
+  }
   async function saveLucky() {
-    if (!luckyResult) return;
-    const a = state.articles.find((x) => String(x.id) === luckyResult.articleId);
+    const a = state.articles.find((x) => String(x.id) === chat.articleId);
     if (!a) return;
-    const head = `\n\n[Ngày đẹp nộp bài, Gemini tư vấn ${fmtDate(luckyResult.at)}${luckyResult.author ? ", tác giả " + luckyResult.author : ""}]\n`;
+    const head = `\n\n[Ngày đẹp nộp bài, chat với Gemini ${fmtDate(S.todayISO())}${chat.author ? ", tác giả " + chat.author : ""}]\n`;
+    const text = chatTranscript();
     const room = 5000 - (a.info || "").length - head.length;
     if (room < 200) return toast("Ghi chú của bài đã gần đầy, bấm Sao chép rồi dán vào chỗ khác.", true);
-    const body = luckyResult.text.length > room ? luckyResult.text.slice(0, room - 1) + "…" : luckyResult.text;
+    const body = text.length > room ? text.slice(0, room - 1) + "…" : text;
     try {
       await state.store.saveArticle({ ...a, info: ((a.info || "") + head + body).trim() }, a.id);
-      toast("Đã lưu lời tư vấn vào ghi chú bài.");
+      toast("Đã lưu đoạn chat vào ghi chú bài.");
       await reload();
     } catch (err) {
-      $("#luckyError").textContent = err.message || String(err);
+      $("#chatStatus").textContent = err.message || String(err);
     }
   }
 
@@ -2062,12 +2159,12 @@
     ].join("\n");
   }
 
-  async function copyText(text) {
+  async function copyText(text, done) {
     try {
       await navigator.clipboard.writeText(text);
-      toast("Đã sao chép lời mời. Dán vào Zalo hoặc tin nhắn để gửi.");
+      toast(done || "Đã sao chép lời mời. Dán vào Zalo hoặc tin nhắn để gửi.");
     } catch (e) {
-      prompt("Sao chép lời mời dưới đây:", text);
+      prompt(done ? "Sao chép nội dung dưới đây:" : "Sao chép lời mời dưới đây:", text);
     }
   }
 

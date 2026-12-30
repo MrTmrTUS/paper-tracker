@@ -127,11 +127,11 @@ Email gửi qua **Brevo** (miễn phí 300 email/ngày, chỉ cần xác minh đ
 
 Nếu email vào mục Spam: nhờ người nhận đánh dấu “Không phải thư rác”, hoặc xác thực tên miền người gửi trong Brevo (**Senders, Domains → Domains**).
 
-### Ngày đẹp nộp bài (Gemini tư vấn)
+### Ngày đẹp nộp bài (chat với Gemini)
 
 Nút **Ngày đẹp** trên thanh trên (chỉ Quản trị và Boss) mở một tab riêng. Nhập ngày sinh, giờ sinh (nếu biết), giới tính của **tác giả đứng đầu** và khoảng ngày muốn nộp (tối đa 62 ngày). Chọn bài thì app tự điền tên người tham gia đầu tiên và lấy khoảng 2 tuần trước ngày dự kiến nộp.
 
-App tự tính sẵn cho từng ngày: âm lịch (múi giờ Việt Nam, có tháng nhuận), ngày can chi và nạp âm, sao hoàng đạo / hắc đạo, ngày xung hoặc hợp tuổi, giờ hoàng đạo. Bảng này dùng được ngay cả khi chưa kết nối Gemini. Bấm **Hỏi Gemini tư vấn** để AI chọn 3 ngày nên nộp, ngày nên tránh và giờ tốt; **Lưu vào ghi chú bài** để giữ lại. Đây chỉ là tham khảo theo phong tục.
+App tự tính sẵn cho từng ngày: âm lịch (múi giờ Việt Nam, có tháng nhuận), ngày can chi và nạp âm, sao hoàng đạo / hắc đạo, ngày xung hoặc hợp tuổi, giờ hoàng đạo. Bảng này dùng được ngay cả khi chưa kết nối Gemini. Bấm **Bắt đầu chat với Gemini** để AI chọn 3 ngày nên nộp, ngày nên tránh và giờ tốt; câu trả lời hiện dần trong khung **Chat với Gemini**, rồi hỏi tiếp bao nhiêu lượt cũng được (mỗi lượt Gemini đều biết bảng ngày đang hiện). Có nút **Dừng**, **Đoạn chat mới**, **Sao chép** và **Lưu vào ghi chú bài** (lưu cả đoạn chat). Nếu 90 giây chưa có chữ nào, app tự dừng và báo. Nút **Kiểm tra kết nối Gemini** cho biết ngay lỗi nằm ở đâu (chưa cài hàm, sai tên hàm, sai khóa, sai model, hết lượt). Đây chỉ là tham khảo theo phong tục.
 
 Gửi cho Google: ngày sinh, giờ sinh, giới tính và bảng ngày. **Không** gửi tên tác giả, tên bài, tạp chí; app không lưu ngày sinh lên Supabase. Lưu ý: với khóa Gemini miễn phí, Google có thể dùng dữ liệu gửi lên để cải thiện sản phẩm; muốn tránh thì bật trả phí (billing) cho dự án trong Google AI Studio.
 
@@ -140,9 +140,11 @@ Gửi cho Google: ngày sinh, giờ sinh, giới tính và bảng ngày. **Khôn
 1. **Lấy khóa:** vào [Google AI Studio](https://aistudio.google.com/apikey), đăng nhập Google, bấm **Create API key**, chép khóa. Khóa này giữ riêng, không dán vào code hay gửi cho ai.
 2. **Cài hàm:** Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor**, đặt tên đúng `ask-gemini`, xóa code mẫu, dán toàn bộ tệp [`supabase/functions/ask-gemini/index.ts`](supabase/functions/ask-gemini/index.ts), bấm **Deploy**.
 3. **Secrets:** Edge Functions → **Secrets**, thêm `GEMINI_API_KEY` = khóa ở bước 1. `ALLOWED_ORIGINS` = `https://mrtmrtus.github.io` (nếu đã đặt cho hàm gửi mail thì thôi). Tùy chọn `GEMINI_MODEL` để đổi mô hình (mặc định `gemini-3.8-flash`).
-4. Mở app, tab **Ngày đẹp**, thử hỏi. Nếu báo lỗi 404 là chưa cài hàm hoặc sai tên; báo thiếu `GEMINI_API_KEY` là chưa thêm Secret; lỗi 429 là hết lượt miễn phí, chờ một lúc.
+4. Mở app, tab **Ngày đẹp**, bấm **Kiểm tra kết nối Gemini**. Báo "Kết nối tốt" là xong. Nếu báo chưa có hàm là chưa cài hoặc sai tên (tên phải đúng `ask-gemini`, đường dẫn hàm phải kết thúc bằng `/functions/v1/ask-gemini`); báo thiếu `GEMINI_API_KEY` là chưa thêm Secret; báo hết lượt là hết lượt miễn phí, chờ một lúc.
 
-Khóa Gemini chỉ nằm ở Secrets trên Supabase; hàm chỉ trả lời người đăng nhập có quyền Quản trị hoặc Boss, và tự viết câu hỏi từ các ô đã kiểm tra nên không dùng được để hỏi AI việc khác.
+**Cập nhật hàm:** khi tệp `index.ts` có bản mới (ví dụ bản có chat), mở hàm `ask-gemini` trên Supabase → **Code** → xóa hết, dán tệp mới → **Deploy**. Secrets giữ nguyên.
+
+Khóa Gemini chỉ nằm ở Secrets trên Supabase; hàm chỉ trả lời người đăng nhập có quyền Quản trị hoặc Boss. Hàm tự viết phần bối cảnh từ các ô đã kiểm tra, dặn Gemini chỉ trả lời về chọn ngày nộp bài, và giới hạn 20 lượt, 4.000 ký tự mỗi câu hỏi.
 
 ### Tài chính: chỉ quản trị xem
 

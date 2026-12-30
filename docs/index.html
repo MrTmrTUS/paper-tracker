@@ -616,7 +616,8 @@
         <label>Đến ngày<input name="to" type="date" required></label>
         <label class="span2">Lưu ý thêm (không bắt buộc)<input name="note" maxlength="300" placeholder="Ví dụ: tránh cuối tuần, hạn của tạp chí là 15/1"></label>
         <div class="lucky-actions span2">
-          <button type="submit" class="btn primary" id="btnLuckyAsk">Hỏi Gemini tư vấn</button>
+          <button type="submit" class="btn primary" id="btnLuckyAsk">Bắt đầu chat với Gemini</button>
+          <button type="button" class="btn ghost" id="btnGeminiPing">Kiểm tra kết nối Gemini</button>
           <span class="muted small" id="luckyWho"></span>
         </div>
       </form>
@@ -624,16 +625,26 @@
       <p class="muted small">Gửi cho Google Gemini: ngày sinh, giờ sinh, giới tính và bảng ngày bên dưới. Không gửi tên tác giả, tên bài, tạp chí. App không lưu ngày sinh lên máy chủ. Lời tư vấn chỉ để tham khảo theo phong tục, hạn của tạp chí vẫn là chính.</p>
     </section>
 
-    <section class="card lucky-result" id="luckyResultCard" hidden>
+    <section class="card lucky-chat" id="luckyChatCard">
       <div class="card-head">
-        <h2 class="with-icon"><svg class="compass" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 3.5 14 12 12 20.5 10 12Z" transform="rotate(35 12 12)"/><circle cx="12" cy="12" r="1.4"/></svg>Gemini tư vấn</h2>
+        <h2 class="with-icon"><svg class="compass" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 3.5 14 12 12 20.5 10 12Z" transform="rotate(35 12 12)"/><circle cx="12" cy="12" r="1.4"/></svg>Chat với Gemini</h2>
         <div class="lucky-actions">
-          <button class="btn ghost" id="btnLuckyCopy">Sao chép</button>
-          <button class="btn primary" id="btnLuckySave" hidden>Lưu vào ghi chú bài</button>
+          <button class="btn ghost" id="btnLuckyCopy" disabled>Sao chép</button>
+          <button class="btn ghost" id="btnLuckySave" hidden>Lưu vào ghi chú bài</button>
+          <button class="btn ghost" id="btnChatNew" disabled>Đoạn chat mới</button>
         </div>
       </div>
-      <div class="lucky-text" id="luckyText"></div>
-      <p class="muted small" id="luckyModel"></p>
+      <div class="chat-log" id="chatLog" aria-live="polite">
+        <p class="chat-empty muted" id="chatEmpty">Nhập ngày sinh và khoảng ngày ở trên rồi bấm <strong>Bắt đầu chat với Gemini</strong>, hoặc gõ câu hỏi ngay bên dưới. Gemini luôn biết bảng lịch ở cuối trang.</p>
+      </div>
+      <form class="chat-form" id="chatForm" novalidate>
+        <textarea id="chatInput" rows="2" maxlength="4000" placeholder="Hỏi tiếp, ví dụ: ngày 6/1 nộp giờ nào đẹp nhất? (Enter để gửi, Shift+Enter xuống dòng)"></textarea>
+        <div class="chat-btns">
+          <button type="submit" class="btn primary" id="btnChatSend">Gửi</button>
+          <button type="button" class="btn ghost" id="btnChatStop" hidden>Dừng</button>
+        </div>
+      </form>
+      <p class="muted small" id="chatStatus" role="status"></p>
     </section>
 
     <section class="card">

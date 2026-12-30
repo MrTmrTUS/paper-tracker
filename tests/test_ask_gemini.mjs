@@ -2,7 +2,7 @@
 // Chạy: node --experimental-strip-types tests/test_ask_gemini.mjs
 import assert from "node:assert";
 import { createRequire } from "node:module";
-import { handle, buildPrompt } from "../supabase/functions/ask-gemini/index.ts";
+import { handle, buildPrompt, cleanMessages } from "../supabase/functions/ask-gemini/index.ts";
 const require = createRequire(import.meta.url);
 const L = require("../docs/lucky.js");
 
@@ -88,4 +88,64 @@ r = await handle(req(good), env, fakeFetch({ gemini: { status: 429, body: { erro
 assert.strictEqual(r.status, 502);
 assert.match((await r.json()).error, /429.*Quota/);
 assert.strictEqual(buildPrompt({ birth_date: "1996-05-10", days: [{ date: "bad" }] }).error, "Bảng ngày không hợp lệ.");
+assert.match((await (await handle(req(good), env, fakeFetch({ gemini: { status: 400, body: { error: { message: "API key not valid. Please pass a valid API key." } } } }))).json()).error, /GEMINI_API_KEY không đúng/);
+assert.match((await (await handle(req(good), env, fakeFetch({ gemini: { status: 404, body: { error: { message: "models/x is not found" } } } }))).json()).error, /không có model/);
+
+// Gemini 3.x: nghĩ ít cho nhanh.
+f = fakeFetch();
+await handle(req(good), env, f);
+assert.deepStrictEqual(JSON.parse(f.calls.find((c) => c.url.includes("generativelanguage")).init.body).generationConfig.thinkingConfig, { thinkingLevel: "low" });
+f = fakeFetch();
+await handle(req(good), { ...env, GEMINI_MODEL: "gemini-2.5-flash" }, f);
+assert(!JSON.parse(f.calls.find((c) => c.url.includes("generativelanguage")).init.body).generationConfig.thinkingConfig, "model 2.5 giữ mặc định");
+
+// Kiểm tra kết nối.
+f = fakeFetch({ gemini: { status: 200, body: { candidates: [{ content: { parts: [{ text: "OK" }] } }] } } });
+r = await handle(req({ mode: "ping" }), env, f);
+const pong = await r.json();
+assert.strictEqual(r.status, 200, JSON.stringify(pong));
+assert(pong.ok && pong.text === "OK" && pong.model === "gemini-3.8-flash" && typeof pong.ms === "number");
+r = await handle(req({ mode: "ping" }), env, fakeFetch({ admin: false }));
+assert.strictEqual(r.status, 403, "kiểm tra kết nối cũng cần quyền quản trị");
+
+// Chat nhiều lượt, không chạy dần.
+const chatBody = { ...good, mode: "chat", messages: [
+  { role: "user", text: "Ngày nào tốt?" }, { role: "model", text: "Ngày 29/12." }, { role: "user", text: "Giờ nào đẹp?" }] };
+f = fakeFetch();
+r = await handle(req(chatBody), env, f);
+assert.strictEqual(r.status, 200);
+const sent = JSON.parse(f.calls.find((c) => c.url.includes("generativelanguage")).init.body);
+assert.deepStrictEqual(sent.contents.map((c) => c.role), ["user", "model", "user"]);
+assert.strictEqual(sent.contents[2].parts[0].text, "Giờ nào đẹp?");
+assert(sent.systemInstruction.parts[0].text.includes("Bính Tý") && sent.systemInstruction.parts[0].text.includes("2027-01-03"), "bối cảnh trong lời dặn hệ thống");
+assert(!JSON.stringify(sent).includes("Nguyễn Văn A"), "không gửi tên tác giả");
+r = await handle(req({ ...good, mode: "chat", messages: [{ role: "model", text: "x" }] }), env, fakeFetch());
+assert.strictEqual(r.status, 400, "lượt cuối phải là câu hỏi");
+const many = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? "model" : "user", text: "câu " + i + " " + "x".repeat(5000) }));
+const cm = cleanMessages([...many, { role: "user", text: "cuối" }]);
+assert(cm.messages.length <= 20 && cm.messages.every((m) => m.text.length <= 4000) && cm.messages[0].role === "user");
+assert.strictEqual(cm.messages.at(-1).text, "cuối");
+
+// Chat chạy dần (SSE): ghép đoạn, bỏ phần suy nghĩ.
+const sse = [
+  { candidates: [{ content: { parts: [{ text: "nghĩ", thought: true }] } }] },
+  { candidates: [{ content: { parts: [{ text: "Ngày 29/12 " }] } }] },
+  { candidates: [{ content: { parts: [{ text: "tốt nhất." }] }, finishReason: "STOP" }] },
+].map((o) => "data: " + JSON.stringify(o) + "\r\n\r\n").join("");
+const sseFetch = async (url, init) => {
+  if (url.endsWith("/rpc/is_admin")) return new Response("true", { status: 200 });
+  if (url.includes(":streamGenerateContent?alt=sse")) return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  return new Response("{}", { status: 404 });
+};
+r = await handle(req({ ...chatBody, stream: true }), env, sseFetch);
+assert.strictEqual(r.status, 200);
+assert.match(r.headers.get("content-type"), /event-stream/);
+const events = (await r.text()).split("\n\n").filter(Boolean).map((l) => JSON.parse(l.slice(6)));
+assert.strictEqual(events.filter((e) => e.t).map((e) => e.t).join(""), "Ngày 29/12 tốt nhất.");
+assert.deepStrictEqual(events.at(-1), { done: true, model: "gemini-3.8-flash" });
+// Bị chặn: báo lỗi trong luồng.
+const blockedFetch = async (url) => url.endsWith("/rpc/is_admin") ? new Response("true") :
+  new Response("data: " + JSON.stringify({ promptFeedback: { blockReason: "SAFETY" } }) + "\n\n", { status: 200 });
+r = await handle(req({ ...chatBody, stream: true }), env, blockedFetch);
+assert.match(await r.text(), /bộ lọc SAFETY/);
 console.log("ask-gemini + lịch âm: OK");

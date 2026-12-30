@@ -106,8 +106,29 @@ class H(BaseHTTPRequestHandler):
                 return self.send(403, {"error": "Chỉ quản trị và Boss dùng được tính năng này."})
             b = self.body()
             gemini_asks.append(b)
+            if b.get("mode") == "ping":
+                return self.send(200, {"ok": True, "model": "gemini-gia-lap", "ms": 420, "text": "OK"})
+            msgs = b.get("messages") or []
+            if b.get("mode") == "chat" and (not msgs or msgs[-1].get("role") != "user"):
+                return self.send(400, {"error": "Lượt cuối phải là câu hỏi."})
+            if b.get("mode") == "chat" and "lỗi thử" in msgs[-1].get("text", ""):
+                return self.send(502, {"error": "Gemini báo hết lượt dùng hoặc gọi quá nhanh."})
             best = [d for d in b.get("days", []) if d.get("hoangdao") and not d.get("xung")][:3]
-            text = "**1. Ngày nên chọn:**\n" + "\n".join(f"- {d['date']} ({d['canchi']})" for d in best) + f"\nTuổi {b.get('tuoi')}. Chỉ để tham khảo."
+            if len(msgs) > 1:
+                text = f"**Trả lời lượt {len(msgs) // 2 + 1}:** {msgs[-1]['text']} → giờ Ngọ là đẹp."
+            else:
+                text = "**1. Ngày nên chọn:**\n" + "\n".join(f"- {d['date']} ({d['canchi']})" for d in best) + f"\nTuổi {b.get('tuoi')}. Chỉ để tham khảo."
+            if b.get("mode") == "chat" and b.get("stream"):  # trả lời chạy dần như Supabase thật (SSE)
+                chunks = [text[i:i + 12] for i in range(0, len(text), 12)]
+                body = "".join("data: " + json.dumps({"t": c}, ensure_ascii=False) + "\n\n" for c in chunks)
+                body += "data: " + json.dumps({"done": True, "model": "gemini-gia-lap"}) + "\n\n"
+                raw = body.encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return None
             return self.send(200, {"text": text, "model": "gemini-gia-lap"})
         if u.path.startswith("/rest/v1/"):
             return self.rest(method, u.path[9:], q)

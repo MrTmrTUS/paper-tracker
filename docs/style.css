@@ -619,3 +619,17 @@ td, th { padding-left: 9px; padding-right: 9px; }
 .author-detail > td { background: var(--tint); padding: 6px 10px 10px 26px; }
 .author-detail table td { background: none; border-bottom: 1px dashed var(--line); padding: 6px 8px; white-space: normal; }
 .author-detail table tr { cursor: pointer; }
+
+/* Chat với Gemini */
+.chat-log { display: flex; flex-direction: column; gap: 10px; max-height: 520px; overflow-y: auto; padding: 4px 2px 8px; }
+.chat-empty { margin: 8px 0; }
+.chat-msg { max-width: 82%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; line-height: 1.5; font-size: 14px; overflow-wrap: anywhere; }
+.chat-msg.user { align-self: flex-end; background: var(--navy); color: var(--ivory); border-bottom-right-radius: 4px; }
+.chat-msg.model { align-self: flex-start; background: var(--tint); border: 1px solid var(--line); border-bottom-left-radius: 4px; color: var(--text); }
+.chat-msg.model.typing:empty::after, .chat-msg.model.typing::after { content: "▍"; color: var(--brass); animation: chatblink 1s steps(2) infinite; }
+.chat-msg.error { align-self: stretch; max-width: none; background: #F8E1DE; color: #8A2A1E; border: 1px solid #EBC4BE; }
+.chat-msg .who { display: block; font-size: 11px; font-weight: 600; opacity: .7; margin-bottom: 2px; }
+@keyframes chatblink { 50% { opacity: 0; } }
+.chat-form { display: flex; gap: 10px; align-items: flex-end; margin-top: 8px; }
+.chat-form textarea { flex: 1; min-width: 0; resize: vertical; }
+.chat-btns { display: flex; flex-direction: column; gap: 6px; }
