@@ -237,10 +237,10 @@
     const list = authorStats(authorScope());
     const esc = (v) => { let s = String(v ?? ""); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const cols = (p) => ["Q1", "Q2", "Q3", "Q4", "Khác", "Tổng"].map((q) => `${p} ${q}`);
-    const lines = [["Nhân sự", "Email", ...cols("Tác giả chính"), ...cols("Tác giả liên hệ")].map(esc).join(",")];
+    const lines = [["Tác giả", "Email", ...cols("Tác giả chính"), ...cols("Tác giả liên hệ")].map(esc).join(",")];
     for (const e of list) lines.push([e.name, e.email, ...AUTHOR_RANKS.map((k) => e.first[k]), e.firstTotal, ...AUTHOR_RANKS.map((k) => e.corr[k]), e.corrTotal].map(esc).join(","));
     lines.push("");
-    lines.push(["Nhân sự", "Hạng", "Bài", "Vai trò", "Trạng thái", "Tháng mục tiêu"].map(esc).join(","));
+    lines.push(["Tác giả", "Hạng", "Bài", "Vai trò", "Trạng thái", "Tháng mục tiêu"].map(esc).join(","));
     for (const e of list) for (const it of e.items) {
       lines.push([e.name, it.rk === "other" ? "Khác" : S.RANK_LABEL[it.rk], it.a.title, [it.first ? "Tác giả chính" : "", it.corr ? "Tác giả liên hệ" : ""].filter(Boolean).join(", "), STATUS_LABEL[it.a.status], it.a.goal_month].map(esc).join(","));
     }
