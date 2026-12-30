@@ -135,6 +135,7 @@
       <section class="card year">
         <div class="card-head">
           <h2 id="yearTitle">12 tháng</h2>
+          <span class="chart-legend"><i class="lg-done"></i>Đã nộp <i class="lg-goal"></i>Mục tiêu</span>
           <div class="chart-nav">
             <button type="button" class="icon-btn" id="chartPrev" aria-label="Lùi một tháng">‹</button>
             <button type="button" class="btn link small" id="chartNow">Về tháng đang xem</button>
@@ -179,10 +180,18 @@
         <div class="filters">
           <input type="search" id="search" placeholder="Tìm tên bài, tạp chí, người tham gia…">
           <select id="statusFilter" aria-label="Lọc trạng thái"><option value="">Mọi trạng thái</option></select>
+          <details class="col-menu" id="colMenu">
+            <summary class="btn ghost">Cột hiển thị</summary>
+            <div class="col-menu-list">
+              <label><input type="checkbox" data-col="abstract" checked> Abstract</label>
+              <label><input type="checkbox" data-col="info" checked> Ghi chú</label>
+              <label><input type="checkbox" data-col="full"> Hiện đầy đủ nội dung (không rút gọn)</label>
+            </div>
+          </details>
         </div>
       </div>
       <div class="table-wrap">
-        <table>
+        <table class="track-table" id="trackTable">
           <thead>
             <tr>
               <th>Bài / sản phẩm</th>
@@ -191,6 +200,8 @@
               <th>Ngày làm</th>
               <th>Ngày nộp</th>
               <th>Người tham gia</th>
+              <th class="col-abstract">Abstract</th>
+              <th class="col-info">Ghi chú</th>
               <th class="num fin">Phí nộp</th>
               <th class="num fin">Thưởng</th>
               <th class="num fin staff-fin">Chi nhân sự</th>
@@ -259,6 +270,9 @@
           <input name="journal_url" type="url" placeholder="https://…">
         </label>
         <div class="span2 jcard" id="journalCard" hidden></div>
+        <label class="span2">Abstract (tóm tắt bài)
+          <textarea name="abstract" rows="5" maxlength="10000" placeholder="Dán abstract của bài để cả nhóm theo dõi nội dung"></textarea>
+        </label>
         <fieldset class="span2 progress-box">
           <legend>Tiến độ</legend>
           <div class="owner-row">

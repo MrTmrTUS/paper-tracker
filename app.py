@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS articles (
     start_date    TEXT,
     submit_date   TEXT,
     info          TEXT NOT NULL DEFAULT '',
+    abstract      TEXT NOT NULL DEFAULT '',
     submission_fee INTEGER NOT NULL DEFAULT 0,
     bonus_amount  INTEGER NOT NULL DEFAULT 0,
     tax_amount    INTEGER NOT NULL DEFAULT 0,
@@ -93,7 +94,7 @@ CREATE TABLE IF NOT EXISTS goals (
     note         TEXT NOT NULL DEFAULT ''
 );
 """
-SCHEMA_VERSION = "7"
+SCHEMA_VERSION = "8"
 # Trình duyệt chỉ được gọi tới máy này và 2 nguồn tra cứu tạp chí (bản 2).
 CSP = ("default-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self' https://api.openalex.org https://api.crossref.org")
@@ -114,6 +115,8 @@ class Store:
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(articles)")}
+        if "abstract" not in cols:  # tóm tắt (abstract) của bài
+            self.conn.execute("ALTER TABLE articles ADD COLUMN abstract TEXT NOT NULL DEFAULT ''")
         if "writer_pay" not in cols:  # chi cho người phụ trách viết
             self.conn.execute("ALTER TABLE articles ADD COLUMN writer_pay INTEGER NOT NULL DEFAULT 0")
         if "journal_rank" not in cols:  # hạng báo Q1–Q4
@@ -194,10 +197,10 @@ class Store:
         with self.lock:
             cur = self.conn.execute(
                 """INSERT INTO articles (title, product_type, journal_rank, journal_name, journal_url, status,
-                   goal_month, start_date, submit_date, info, submission_fee, bonus_amount,
+                   goal_month, start_date, submit_date, info, abstract, submission_fee, bonus_amount,
                    tax_amount, writer_pay, finance_expr, progress, journal_meta, created_at, updated_at)
                    VALUES (:title, :product_type, :journal_rank, :journal_name, :journal_url, :status, :goal_month,
-                   :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :tax_amount, :writer_pay, :finance_expr_json,
+                   :start_date, :submit_date, :info, :abstract, :submission_fee, :bonus_amount, :tax_amount, :writer_pay, :finance_expr_json,
                    :progress_json, :journal_meta, :now, :now)""",
                 {**clean, "journal_meta": _dump_journal(clean["journal"]), "finance_expr_json": _dump_expr(clean["finance_expr"]),
                  "progress_json": _dump_expr(clean["progress"]), "now": now},
@@ -215,7 +218,7 @@ class Store:
                 """UPDATE articles SET title=:title, product_type=:product_type, journal_rank=:journal_rank,
                    journal_name=:journal_name, journal_url=:journal_url, status=:status,
                    goal_month=:goal_month, start_date=:start_date, submit_date=:submit_date,
-                   info=:info, submission_fee=:submission_fee, bonus_amount=:bonus_amount,
+                   info=:info, abstract=:abstract, submission_fee=:submission_fee, bonus_amount=:bonus_amount,
                    tax_amount=:tax_amount, writer_pay=:writer_pay, finance_expr=:finance_expr_json, progress=:progress_json,
                    journal_meta=:journal_meta, updated_at=:now WHERE id=:id""",
                 {**clean, "journal_meta": _dump_journal(clean["journal"]), "finance_expr_json": _dump_expr(clean["finance_expr"]),
@@ -289,10 +292,10 @@ class Store:
                 for raw, c in zip(data["articles"], cleaned):
                     cur = self.conn.execute(
                         """INSERT INTO articles (title, product_type, journal_rank, journal_name, journal_url, status,
-                           goal_month, start_date, submit_date, info, submission_fee, bonus_amount,
+                           goal_month, start_date, submit_date, info, abstract, submission_fee, bonus_amount,
                            tax_amount, writer_pay, finance_expr, progress, journal_meta, created_at, updated_at)
                            VALUES (:title, :product_type, :journal_rank, :journal_name, :journal_url, :status, :goal_month,
-                           :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :tax_amount, :writer_pay,
+                           :start_date, :submit_date, :info, :abstract, :submission_fee, :bonus_amount, :tax_amount, :writer_pay,
                            :finance_expr_json, :progress_json, :journal_meta, :created, :updated)""",
                         {**c, "journal_meta": _dump_journal(c["journal"]), "finance_expr_json": _dump_expr(c["finance_expr"]),
                          "progress_json": _dump_expr(c["progress"]), "created": str(raw.get("created_at") or now)[:25],
@@ -594,6 +597,7 @@ def clean_article(data: dict) -> dict:
         "start_date": start_date,
         "submit_date": submit_date,
         "info": text("info", 5000),
+        "abstract": text("abstract", 10000),
         "submission_fee": to_int(data.get("submission_fee"), "Phí nộp"),
         "bonus_amount": to_int(data.get("bonus_amount"), "Tiền thưởng"),
         "tax_amount": to_int(data.get("tax_amount"), "Thuế"),
@@ -612,7 +616,7 @@ def articles_csv(arts: list[dict]) -> str:
     w.writerow([
         "ID", "Tên bài / sản phẩm", "Hạng báo", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái",
         "Tháng mục tiêu", "Ngày bắt đầu", "Ngày nộp", "Người tham gia", "Phí nộp (VND)",
-        "Thưởng mục tiêu (VND)", "Chi người viết (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)", "Thông tin", "Ngày tới quyết định đầu tiên", "Ngày tới phản biện đầu tiên",
+        "Thưởng mục tiêu (VND)", "Chi người viết (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)", "Thông tin", "Abstract", "Ngày tới quyết định đầu tiên", "Ngày tới phản biện đầu tiên",
         "Ngày từ nộp tới chấp nhận", "Ngày từ chấp nhận tới đăng", "Tỉ lệ chấp nhận (%)",
     ])
     for a in arts:
@@ -623,7 +627,7 @@ def articles_csv(arts: list[dict]) -> str:
             ", ".join((a.get("journal") or {}).get("issn") or []), (a.get("journal") or {}).get("publisher", ""),
             labels.get(a["status"], a["status"]), a["goal_month"], a["start_date"] or "",
             a["submit_date"] or "", people, a["submission_fee"], a["bonus_amount"], a.get("writer_pay", 0), personnel_cost(a),
-            a.get("tax_amount", 0), net_amount(a), a["info"],
+            a.get("tax_amount", 0), net_amount(a), a["info"], a.get("abstract", ""),
             *[("" if (a.get("journal") or {}).get(k) is None else a["journal"][k]) for k in JOURNAL_STAT_KEYS],
         ])
     return "\ufeff" + buf.getvalue()  # BOM để Excel đọc đúng tiếng Việt

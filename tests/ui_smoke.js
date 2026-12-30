@@ -79,7 +79,7 @@ function submit(w, sel) {
   // Thêm bài đã nộp tháng này, 2 người tham gia.
   const day = thisMonth + "-05";
   fill(w, { title: "Bài thử 1", product_type: "Scopus Q2", journal_name: "Tạp chí X", submit_date: day,
-    submission_fee: "1.200.000", bonus_amount: "3000000" });
+    submission_fee: "1.200.000", bonus_amount: "3000000", abstract: "Bài này nghiên cứu mạng lưới cộng tác.", info: "Mã bài JX-2027" });
   assert.strictEqual($(w, "#articleForm").elements.status.value, "da_nop", "tự chuyển Đã nộp khi có ngày nộp");
   doc.querySelector('#peopleRows [name="p_name"]').value = "Namu";
   $(w, "#addPerson").click();
@@ -90,6 +90,19 @@ function submit(w, sel) {
   await tick(w, 200);
   assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
   assert.strictEqual(doc.querySelectorAll("#rows tr").length, 1);
+  // Bảng theo dõi có cột Abstract và Ghi chú, tắt bật được.
+  assert.match(doc.querySelector("#rows .col-abstract").textContent, /mạng lưới cộng tác/);
+  assert.match(doc.querySelector("#rows .col-info").textContent, /JX-2027/);
+  const colBox = doc.querySelector('[data-col="abstract"]');
+  colBox.checked = false; colBox.dispatchEvent(new w.Event("change"));
+  assert($(w, "#trackTable").classList.contains("hide-abstract"), "tắt cột Abstract");
+  assert.strictEqual(JSON.parse(w.localStorage.getItem("paper-tracker-cols")).abstract, false, "nhớ lựa chọn cột");
+  colBox.checked = true; colBox.dispatchEvent(new w.Event("change"));
+  assert(!$(w, "#trackTable").classList.contains("hide-abstract"));
+  // Biểu đồ: cột đã nộp (đậm) và mục tiêu (nhạt) cùng một thang.
+  const curCell = doc.querySelector("#yearGrid .month-cell.current");
+  assert(curCell.querySelector(".bar-goal") && curCell.querySelector(".mini-fill"), "cột có hai phần");
+  assert.strictEqual(curCell.querySelector(".mini-fill").style.height, "100%", "1 bài đã nộp, thang 1");
   // Chi cho người viết ở mục Tiến độ: cộng vào Chi nhân sự, có dòng riêng trong bảng chi nhân sự.
   doc.querySelector("#rows tr").click();
   const fw = $(w, "#articleForm");
@@ -100,7 +113,7 @@ function submit(w, sel) {
   submit(w, "#articleForm");
   await tick(w, 200);
   assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
-  assert.match(doc.querySelector("#rows tr td:nth-child(9)").textContent, /2\.000\.000/, "cột Chi nhân sự gồm chi người viết");
+  assert.match(doc.querySelector("#rows tr td:nth-child(11)").textContent, /2\.000\.000/, "cột Chi nhân sự gồm chi người viết");
   assert.match($(w, "#staffRows").textContent, /Người Viết.*Phụ trách viết.*2\.000\.000/s);
   doc.querySelector("#rows tr").click();
   $(w, "#articleForm").elements.writer_pay.value = "";
@@ -428,6 +441,9 @@ function submit(w, sel) {
     assert.strictEqual(arts.length, 2);
     assert.strictEqual(arts.find((a) => a.title === "Bài thử 1").status, "chap_nhan");
   }
+  const goalH = parseFloat(doc.querySelector("#yearGrid .month-cell.current .bar-goal").style.height);
+  assert(goalH > 0, "có phần mục tiêu trên cột tháng này");
+  assert.match(doc.querySelector("#yearGrid .y-lines").textContent, /^\d+.*0$/, "thang số bài bên trái");
   // Soạn email nhắc ở bản một người: mở cửa sổ, chưa có email người phụ trách thì báo cách thêm.
   $(w, "#btnCompose").click();
   assert($(w, "#composeDialog").open, "mở cửa sổ soạn email");

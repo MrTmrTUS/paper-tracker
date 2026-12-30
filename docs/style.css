@@ -552,3 +552,35 @@ td, th { padding-left: 9px; padding-right: 9px; }
 .rv-pill.rv-changes { background: #F8E1DE; color: #8A2A1E; }
 .rv-pill.rv-cancelled { background: var(--tint); color: var(--muted); }
 .review-box { border-top: 3px solid var(--brass); }
+
+/* Biểu đồ cột hai màu: mục tiêu (nhạt) và đã nộp (đậm) */
+.year-grid { padding-left: 22px; }
+.y-lines { left: 0; top: 14px; height: 120px; }
+.y-lines i { position: relative; }
+.y-lines b { position: absolute; left: 0; top: -7px; font-size: 10px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mini-bar { position: relative; width: 26px; height: 120px; }
+.bar-goal { position: absolute; left: 0; right: 0; bottom: 0; background: #EADBC1; border-top: 2px solid var(--brass); border-radius: 4px 4px 0 0; }
+.mini-bar .mini-fill, .month-cell.current .mini-fill { position: absolute; left: 4px; right: 4px; bottom: 0; background: var(--navy); border-radius: 3px 3px 0 0; }
+.month-cell .mini-fill::after { display: none; }
+.month-cell.current .mini-fill::after { display: block; }
+.chart-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-right: auto; margin-left: 12px; }
+.chart-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-left: 6px; }
+.chart-legend .lg-done { background: var(--navy); }
+.chart-legend .lg-goal { background: #EADBC1; border-top: 2px solid var(--brass); }
+
+/* Bảng theo dõi rộng hơn khung chung, có cột Abstract và Ghi chú */
+.wrap > .card.list {
+  --w: min(calc(100vw - 40px), 1880px);
+  width: var(--w); max-width: none; position: relative; left: 50%; margin-left: calc(var(--w) / -2);
+}
+@media (max-width: 1400px) { .wrap > .card.list { --w: 100%; left: 0; margin-left: 0; } }
+.track-table .col-abstract { min-width: 300px; max-width: 460px; white-space: normal; }
+.track-table .col-info { min-width: 220px; max-width: 360px; white-space: normal; }
+.track-table .clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.45; white-space: pre-line; color: var(--text); }
+.track-table.show-full .clamp { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.track-table.hide-abstract .col-abstract, .track-table.hide-info .col-info { display: none; }
+.col-menu { position: relative; }
+.col-menu > summary { list-style: none; cursor: pointer; }
+.col-menu > summary::-webkit-details-marker { display: none; }
+.col-menu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; min-width: 260px; box-shadow: 0 8px 24px rgba(12, 48, 70, .12); font-size: 13px; }
+.col-menu-list label { display: flex; gap: 8px; align-items: center; white-space: nowrap; }

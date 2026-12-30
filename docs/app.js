@@ -123,7 +123,7 @@
       if (state.view === "month" && a.goal_month !== state.month) return false;
       if (state.status && a.status !== state.status) return false;
       if (!q) return true;
-      const hay = [a.title, a.product_type, a.journal_name, a.info, ...a.participants.map((p) => p.name + " " + p.role)]
+      const hay = [a.title, a.product_type, a.journal_name, a.info, a.abstract, ...a.participants.map((p) => p.name + " " + p.role)]
         .join(" ").toLowerCase();
       return hay.includes(q);
     });
@@ -652,25 +652,35 @@
     const first = idxMonth(start), last = idxMonth(start + 11);
     $("#yearTitle").textContent = `T${Number(first.slice(5))}/${first.slice(0, 4)} – T${Number(last.slice(5))}/${last.slice(0, 4)}`;
     const grid = $("#yearGrid");
-    // Đường lưới ngang nét đứt để ước lượng chiều cao cột.
-    grid.replaceChildren(el("div", { class: "y-lines", "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("i"), el("i")));
+    // Cột hai màu: phần nhạt là mục tiêu, phần đậm là số bài đã nộp, cùng một thang cho cả 12 tháng.
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const key = idxMonth(start + i);
+      const target = state.goals[key]?.target_count || 0;
+      return { key, target, t: S.totals(state.articles.filter((a) => a.goal_month === key), target) };
+    });
+    const top = Math.max(1, ...months.map((x) => Math.max(x.target, x.t.submitted)));
+    const step = top <= 4 ? 1 : Math.ceil(top / 4);
+    const scale = step * Math.ceil(top / step);
+    const lines = [];
+    for (let v = scale; v > 0; v -= step) lines.push(el("i", {}, el("b", { text: String(v) })));
+    lines.push(el("i", {}, el("b", { text: "0" })));
+    grid.replaceChildren(el("div", { class: "y-lines", "aria-hidden": "true" }, ...lines));
     for (let i = 0; i < 12; i++) {
       const key = idxMonth(start + i);
       const m = Number(key.slice(5));
       const newYear = i === 0 || m === 1;
-      const arts = state.articles.filter((a) => a.goal_month === key);
-      const target = state.goals[key]?.target_count || 0;
-      const t = S.totals(arts, target);
-      const fill = el("div", { class: "mini-fill" + (t.percent === 100 ? " done" : "") });
-      fill.style.height = (target ? t.percent : t.submitted ? 100 : 0) + "%";
-      if (!target && t.submitted) fill.classList.add("nogoal");
+      const { target, t } = months[i];
+      const goalBar = el("div", { class: "bar-goal" });
+      goalBar.style.height = (target * 100) / scale + "%";
+      const fill = el("div", { class: "mini-fill" });
+      fill.style.height = (t.submitted * 100) / scale + "%";
       grid.append(
         el("button", {
           class: "month-cell" + (key === state.month ? " current" : ""),
           title: `Tháng ${m}/${key.slice(0, 4)}: ${t.submitted} bài đã nộp${target ? " / mục tiêu " + target : ""}`,
           onclick: () => { state.month = key; state.view = "month"; render(); },
         },
-        el("div", { class: "mini-bar" }, fill),
+        el("div", { class: "mini-bar" }, goalBar, fill),
         el("span", { class: "mc-label", text: "T" + m }),
         el("span", { class: "mc-year" + (newYear ? "" : " blank"), text: newYear ? key.slice(0, 4) : "·" }),
         el("span", { class: "mc-num", text: target ? `${t.submitted}/${target}` : String(t.submitted || "–") }))
@@ -703,6 +713,8 @@
           el("td", { text: fmtDate(a.start_date) }),
           el("td", { text: fmtDate(a.submit_date) }),
           el("td", { class: "people-cell", text: people, title: a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "")).join("\n") }),
+          el("td", { class: "col-abstract" }, a.abstract ? el("div", { class: "clamp", text: a.abstract, title: a.abstract }) : el("span", { class: "muted small", text: "—" })),
+          el("td", { class: "col-info" }, a.info ? el("div", { class: "clamp", text: a.info, title: a.info }) : el("span", { class: "muted small", text: "—" })),
           el("td", { class: "num fin", text: a.submission_fee ? fmtMoney(a.submission_fee) : "" }),
           el("td", { class: "num fin", text: a.bonus_amount ? fmtMoney(a.bonus_amount) : "" }),
           el("td", { class: "num fin staff-fin", text: canSeeStaff() && S.personnelCost(a) ? fmtMoney(S.personnelCost(a)) : "", title: canSeeStaff() ? [...(a.writer_pay ? [`Người viết${(a.progress || {}).owner_name ? " (" + a.progress.owner_name + ")" : ""}: ${fmtMoney(a.writer_pay)}`] : []), ...a.participants.filter((p) => p.pay).map((p) => `${p.name}: ${fmtMoney(p.pay)}`)].join("\n") : "" }),
@@ -838,7 +850,7 @@
     $("#btnDelete").hidden = !a || !isManager();
     $("#formError").textContent = "";
     const data = a || { status: "y_tuong", goal_month: state.month, participants: [] };
-    for (const name of ["title", "product_type", "journal_rank", "journal_name", "journal_url", "status", "goal_month", "start_date", "submit_date", "info"]) {
+    for (const name of ["title", "product_type", "journal_rank", "journal_name", "journal_url", "status", "goal_month", "start_date", "submit_date", "info", "abstract"]) {
       f.elements[name].value = data[name] || (name === "status" ? "dang_viet" : "");
     }
     const expr = data.finance_expr || {};
@@ -889,7 +901,7 @@
     return {
       title: v("title"), product_type: v("product_type"), journal_rank: v("journal_rank"), journal_name: v("journal_name"),
       journal_url: v("journal_url"), status: v("status"), goal_month: v("goal_month"),
-      start_date: v("start_date"), submit_date: v("submit_date"), info: v("info"),
+      start_date: v("start_date"), submit_date: v("submit_date"), info: v("info"), abstract: v("abstract"),
       ...(canSeeFinance() ? { submission_fee: v("submission_fee"), bonus_amount: v("bonus_amount"), tax_amount: v("tax_amount") } : {}),
       ...(canSeeStaff() ? { writer_pay: v("writer_pay") } : {}),
       participants: [...document.querySelectorAll("#peopleRows .person")].map((r) => ({
@@ -1216,7 +1228,7 @@
       "Ngày bắt đầu", "Ngày nộp", "Dự kiến xong bản thảo", "Xong bản thảo", "Dự kiến nộp", "Ngày chấp nhận", "Ngày đăng",
       "Số vòng sửa", "Hạn gần nhất", "Người tham gia",
       ...(canSeeFinance() ? ["Phí nộp (VND)", "Thưởng mục tiêu (VND)"] : []), ...(canSeeStaff() ? ["Chi người viết (VND)", "Chi nhân sự (VND)"] : []),
-      ...(canSeeFinance() ? ["Thuế (VND)"] : []), ...(canSeeStaff() ? ["Nhận ròng (VND)"] : []), "Thông tin", ...J.STAT_FIELDS.map(([, label]) => label)];
+      ...(canSeeFinance() ? ["Thuế (VND)"] : []), ...(canSeeStaff() ? ["Nhận ròng (VND)"] : []), "Thông tin", "Abstract", ...J.STAT_FIELDS.map(([, label]) => label)];
     const esc = (v) => {
       let s = String(v ?? "");
       if (/^[=+\-@]/.test(s)) s = "'" + s; // tránh Excel hiểu thành công thức
@@ -1234,7 +1246,7 @@
         a.participants.map((p) => p.name + (p.role ? ` (${p.role})` : "") + (canSeeStaff() && p.pay ? `: ${p.pay}` : "")).join("; "),
         ...(canSeeFinance() ? [a.submission_fee || 0, a.bonus_amount || 0] : []), ...(canSeeStaff() ? [a.writer_pay || 0, S.personnelCost(a)] : []),
         ...(canSeeFinance() ? [a.tax_amount || 0] : []), ...(canSeeStaff() ? [S.netAmount(a)] : []),
-        a.info, ...J.STAT_FIELDS.map(([k]) => j[k] ?? "")].map(esc).join(","));
+        a.info, a.abstract || "", ...J.STAT_FIELDS.map(([k]) => j[k] ?? "")].map(esc).join(","));
     }
     const name = state.view === "month" ? `bai-bao-${state.month}.csv` : "bai-bao-tat-ca.csv";
     download(name, "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");
@@ -1305,6 +1317,25 @@
     $("#btnJournal").addEventListener("click", () => openJournal(false));
     $("#btnLucky").addEventListener("click", openLucky);
     $("#btnKpi").addEventListener("click", openKpi);
+    // Cột hiển thị của bảng theo dõi (nhớ trên máy này).
+    const COLS_KEY = "paper-tracker-cols";
+    let cols = {};
+    try { cols = JSON.parse(localStorage.getItem(COLS_KEY) || "{}") || {}; } catch (e) { cols = {}; }
+    const applyCols = () => {
+      const t = $("#trackTable");
+      document.querySelectorAll("[data-col]").forEach((box) => {
+        const k = box.dataset.col;
+        const on = k in cols ? !!cols[k] : k !== "full";
+        box.checked = on;
+        t.classList.toggle(k === "full" ? "show-full" : "hide-" + k, k === "full" ? on : !on);
+      });
+    };
+    document.querySelectorAll("[data-col]").forEach((box) => box.addEventListener("change", () => {
+      cols[box.dataset.col] = box.checked;
+      try { localStorage.setItem(COLS_KEY, JSON.stringify(cols)); } catch (e) { /* bỏ qua */ }
+      applyCols();
+    }));
+    applyCols();
     $("#btnUpload").addEventListener("click", uploadOne);
     $("#btnRequestReview").addEventListener("click", requestReview);
     $("#btnKpiBack").addEventListener("click", () => { showView("main"); reload().catch(() => {}); });

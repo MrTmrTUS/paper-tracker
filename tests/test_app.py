@@ -163,6 +163,13 @@ class ServerTest(unittest.TestCase):
         s, sm = self.call("GET", "/api/summary?month=2027-03")
         self.assertEqual((sm["personnel"], sm["net"]), (4000000, 6000000))
 
+    def test_12_abstract(self):
+        s, a = self.call("POST", "/api/articles", {"title": "Bài có tóm tắt", "abstract": "  Nghiên cứu mạng cộng tác.  "})
+        self.assertEqual(s, 201, a)
+        self.assertEqual(a["abstract"], "Nghiên cứu mạng cộng tác.")
+        s, a2 = self.call("PUT", f"/api/articles/{a['id']}", {**a, "abstract": "x" * 20000})
+        self.assertEqual((s, len(a2["abstract"])), (200, 10000))
+
     def test_10_journal_rank(self):
         s, a = self.call("POST", "/api/articles", {"title": "Bài hạng", "journal_rank": "Q1"})
         self.assertEqual(s, 201, a)

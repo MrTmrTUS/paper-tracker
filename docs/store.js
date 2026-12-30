@@ -384,6 +384,7 @@
       start_date,
       submit_date,
       info: text("info", 5000),
+      abstract: text("abstract", 10000),
       submission_fee: money("submission_fee", "Phí nộp"),
       bonus_amount: money("bonus_amount", "Thưởng mục tiêu"),
       tax_amount: money("tax_amount", "Thuế"),
