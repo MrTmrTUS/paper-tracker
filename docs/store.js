@@ -158,6 +158,20 @@
   }
 
   const ROLES = ["admin", "boss", "member"];
+  /* Hạng báo (Scimago / Scopus): q1–q4, none = chưa xếp hạng, rỗng = chưa nhập. */
+  const RANKS = [["q1", "Q1"], ["q2", "Q2"], ["q3", "Q3"], ["q4", "Q4"], ["none", "Chưa xếp hạng"]];
+  const RANK_LABEL = Object.fromEntries(RANKS);
+  function rankOf(v) {
+    const r = String(v ?? "").trim().toLowerCase();
+    if (r && !RANK_LABEL[r]) throw new ValidationError("Hạng báo không hợp lệ (Q1, Q2, Q3, Q4 hoặc chưa xếp hạng).");
+    return r;
+  }
+  /* Hạng hiển thị: hạng đã chọn, hoặc đoán từ loại sản phẩm (VD "Scopus Q2") khi chưa chọn. */
+  function rankShown(a) {
+    if (a && a.journal_rank) return a.journal_rank;
+    const m = /\bQ([1-4])\b/i.exec(String((a && a.product_type) || ""));
+    return m ? "q" + m[1] : "";
+  }
   const normName = (n) => String(n || "").trim().toLowerCase().replace(/\s+/g, " ");
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   /* Các ô tài chính (chỉ quản trị xem ở chế độ dùng chung). */
@@ -362,6 +376,7 @@
     return {
       title,
       product_type: text("product_type", 200),
+      journal_rank: rankOf(data.journal_rank),
       journal_name: text("journal_name", 300),
       journal_url,
       status,
@@ -1170,6 +1185,7 @@
   global.PaperStore = {
     STATUSES, SUBMITTED, NOT_SUBMITTED, ACCEPTED, MONTH_RE, ValidationError,
     PROGRESS_DATES, REVISION_KINDS, cleanProgress, suggestStatus, openDeadlines, daysBetween, reminderSuggestions,
+    RANKS, RANK_LABEL, rankShown,
     cleanArticle, cleanJournal, normIssn, totals, toInt, evalMoney, isFormula, personnelCost, netAmount, todayISO, openStore, LocalStore, ApiStore, CloudStore, isSecretKey, MIN_GROUP_PASS,
   };
 })(typeof window !== "undefined" ? window : globalThis);

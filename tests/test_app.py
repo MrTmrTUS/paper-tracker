@@ -153,6 +153,15 @@ class ServerTest(unittest.TestCase):
         s, r = self.call("POST", "/api/articles", {"title": "x", "participants": [{"name": "C", "pay": -1}]})
         self.assertEqual(s, 400)
 
+    def test_10_journal_rank(self):
+        s, a = self.call("POST", "/api/articles", {"title": "Bài hạng", "journal_rank": "Q1"})
+        self.assertEqual(s, 201, a)
+        self.assertEqual(a["journal_rank"], "q1")
+        s, a2 = self.call("PUT", f"/api/articles/{a['id']}", {**a, "journal_rank": "none"})
+        self.assertEqual((s, a2["journal_rank"]), (200, "none"))
+        s, r = self.call("POST", "/api/articles", {"title": "x", "journal_rank": "Q5"})
+        self.assertEqual(s, 400)
+
     def test_09_participant_email(self):
         s, a = self.call("POST", "/api/articles", {
             "title": "Bài giao", "participants": [{"name": "Bạn B", "email": " B@Test.com "}, {"name": "C"}]})

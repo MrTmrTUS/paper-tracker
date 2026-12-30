@@ -434,6 +434,10 @@
           el("td", { class: "title-cell" },
             el("div", { class: "t-main", text: a.title }),
             el("div", { class: "t-sub muted small", text: [a.product_type, a.journal_name, a.journal && a.journal.hijacked ? "⚠ tạp chí nghi bị giả mạo" : "", state.view === "all" ? "Tháng " + monthLabel(a.goal_month) : "", a.updated_by ? "sửa bởi " + a.updated_by.split("@")[0] : ""].filter(Boolean).join(" · ") })),
+          (() => {
+            const r = S.rankShown(a);
+            return el("td", {}, r ? el("span", { class: `rank r-${r}${a.journal_rank ? "" : " guess"}`, text: S.RANK_LABEL[r], title: a.journal_rank ? "Hạng báo" : "Đoán từ loại sản phẩm; chọn hạng trong bài để chắc chắn" }) : el("span", { class: "muted small", text: "—" }));
+          })(),
           el("td", {}, el("span", { class: `pill s-${a.status}`, text: STATUS_LABEL[a.status] || a.status }), (() => {
             const d = nextDeadline(a);
             if (!d) return null;
@@ -561,7 +565,7 @@
     $("#btnDelete").hidden = !a || !isManager();
     $("#formError").textContent = "";
     const data = a || { status: "y_tuong", goal_month: state.month, participants: [] };
-    for (const name of ["title", "product_type", "journal_name", "journal_url", "status", "goal_month", "start_date", "submit_date", "info"]) {
+    for (const name of ["title", "product_type", "journal_rank", "journal_name", "journal_url", "status", "goal_month", "start_date", "submit_date", "info"]) {
       f.elements[name].value = data[name] || (name === "status" ? "dang_viet" : "");
     }
     const expr = data.finance_expr || {};
@@ -588,7 +592,7 @@
     const f = $("#articleForm");
     const v = (n) => f.elements[n].value;
     return {
-      title: v("title"), product_type: v("product_type"), journal_name: v("journal_name"),
+      title: v("title"), product_type: v("product_type"), journal_rank: v("journal_rank"), journal_name: v("journal_name"),
       journal_url: v("journal_url"), status: v("status"), goal_month: v("goal_month"),
       start_date: v("start_date"), submit_date: v("submit_date"), info: v("info"),
       ...(canSeeFinance() ? { submission_fee: v("submission_fee"), bonus_amount: v("bonus_amount"), tax_amount: v("tax_amount") } : {}),
@@ -912,7 +916,7 @@
   }
 
   function exportCsv() {
-    const head = ["Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái", "Tháng mục tiêu",
+    const head = ["Tên bài / sản phẩm", "Hạng báo", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái", "Tháng mục tiêu",
       "Ngày bắt đầu", "Ngày nộp", "Dự kiến xong bản thảo", "Xong bản thảo", "Dự kiến nộp", "Ngày chấp nhận", "Ngày đăng",
       "Số vòng sửa", "Hạn gần nhất", "Người tham gia",
       ...(canSeeFinance() ? ["Phí nộp (VND)", "Thưởng mục tiêu (VND)"] : []), ...(canSeeStaff() ? ["Chi nhân sự (VND)"] : []),
@@ -925,7 +929,7 @@
     const lines = [head.map(esc).join(",")];
     for (const a of visibleArticles()) {
       const j = a.journal || {};
-      lines.push([a.title, a.product_type, a.journal_name, a.journal_url, (j.issn || []).join(", "), j.publisher || "",
+      lines.push([a.title, S.RANK_LABEL[S.rankShown(a)] || "", a.product_type, a.journal_name, a.journal_url, (j.issn || []).join(", "), j.publisher || "",
         STATUS_LABEL[a.status], a.goal_month,
         fmtDate(a.start_date), fmtDate(a.submit_date),
         ...["draft_due", "draft_done", "submit_plan", "accepted_date", "published_date"].map((k) => fmtDate((a.progress || {})[k])),

@@ -88,6 +88,17 @@ function submit(w, sel) {
   await tick(w, 200);
   assert(!$(w, "#articleDialog").open, $(w, "#formError").textContent);
   assert.strictEqual(doc.querySelectorAll("#rows tr").length, 1);
+  // Hạng báo: chưa chọn thì đoán từ "Scopus Q2" (viền đứt), chọn Q1 thì hiện Q1.
+  let rk = doc.querySelector("#rows tr td:nth-child(2) .rank");
+  assert(rk && rk.textContent === "Q2" && rk.classList.contains("r-q2") && rk.classList.contains("guess"), "đoán hạng từ loại sản phẩm");
+  doc.querySelector("#rows tr").click();
+  $(w, "#articleForm").elements.journal_rank.value = "q1";
+  submit(w, "#articleForm");
+  await tick(w, 200);
+  rk = doc.querySelector("#rows tr td:nth-child(2) .rank");
+  assert(rk.textContent === "Q1" && rk.classList.contains("r-q1") && !rk.classList.contains("guess"), "hạng đã chọn");
+  assert.strictEqual(doc.querySelector("thead tr").children[1].textContent, "Hạng báo", "cột nằm giữa Bài và Trạng thái");
+  assert.strictEqual(doc.querySelector("thead tr").children[2].textContent, "Trạng thái");
   assert.strictEqual($(w, "#sSubmitted").textContent, "1");
   assert.match($(w, "#sFees").textContent, /1\.200\.000/);
 

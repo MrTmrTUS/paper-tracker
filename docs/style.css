@@ -458,3 +458,15 @@ td, th { padding-left: 9px; padding-right: 9px; }
 .lucky-table .tag.xung { background: var(--bad-soft); color: var(--bad); border-color: #E7BDB9; }
 .lucky-table .tag.hop { background: var(--brass-soft); color: #7A4F1C; border-color: #E2C597; }
 .lucky-table tbody tr { cursor: default; }
+
+/* hạng báo */
+.rank { display: inline-block; min-width: 34px; text-align: center; padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 700; letter-spacing: .02em; border: 1px solid transparent; font-variant-numeric: tabular-nums; }
+.rank.r-q1 { background: #1F6B47; color: #fff; border-color: #1F6B47; }
+.rank.r-q2 { background: #0C3046; color: #FBF7EE; border-color: #0C3046; }
+.rank.r-q3 { background: #F5EAD9; color: #7A4F1C; border-color: #D9B47A; }
+.rank.r-q4 { background: #F8E4E2; color: #A8322D; border-color: #E2AFAA; }
+.rank.r-none { background: #F1EEE7; color: #52606D; border-color: #DDD6C8; font-weight: 600; }
+.rank.guess { border-style: dashed; opacity: .85; }
+.rank.guess.r-q1, .rank.guess.r-q2 { background: transparent; color: inherit; }
+.rank.guess.r-q1 { color: #1F6B47; border-color: #1F6B47; }
+.rank.guess.r-q2 { color: #0C3046; border-color: #0C3046; }

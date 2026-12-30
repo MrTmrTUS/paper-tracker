@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS articles (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     title         TEXT NOT NULL,
     product_type  TEXT NOT NULL DEFAULT '',
+    journal_rank  TEXT NOT NULL DEFAULT '',
     journal_name  TEXT NOT NULL DEFAULT '',
     journal_url   TEXT NOT NULL DEFAULT '',
     status        TEXT NOT NULL DEFAULT 'dang_viet',
@@ -91,7 +92,7 @@ CREATE TABLE IF NOT EXISTS goals (
     note         TEXT NOT NULL DEFAULT ''
 );
 """
-SCHEMA_VERSION = "5"
+SCHEMA_VERSION = "6"
 # Trình duyệt chỉ được gọi tới máy này và 2 nguồn tra cứu tạp chí (bản 2).
 CSP = ("default-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self' https://api.openalex.org https://api.crossref.org")
@@ -112,6 +113,8 @@ class Store:
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(articles)")}
+        if "journal_rank" not in cols:  # hạng báo Q1–Q4
+            self.conn.execute("ALTER TABLE articles ADD COLUMN journal_rank TEXT NOT NULL DEFAULT ''")
         if "journal_meta" not in cols:  # dữ liệu từ bản 1
             self.conn.execute("ALTER TABLE articles ADD COLUMN journal_meta TEXT NOT NULL DEFAULT ''")
         if "tax_amount" not in cols:  # thêm thuế, công thức tiền
@@ -187,10 +190,10 @@ class Store:
         now = datetime.now().isoformat(timespec="seconds")
         with self.lock:
             cur = self.conn.execute(
-                """INSERT INTO articles (title, product_type, journal_name, journal_url, status,
+                """INSERT INTO articles (title, product_type, journal_rank, journal_name, journal_url, status,
                    goal_month, start_date, submit_date, info, submission_fee, bonus_amount,
                    tax_amount, finance_expr, progress, journal_meta, created_at, updated_at)
-                   VALUES (:title, :product_type, :journal_name, :journal_url, :status, :goal_month,
+                   VALUES (:title, :product_type, :journal_rank, :journal_name, :journal_url, :status, :goal_month,
                    :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :tax_amount, :finance_expr_json,
                    :progress_json, :journal_meta, :now, :now)""",
                 {**clean, "journal_meta": _dump_journal(clean["journal"]), "finance_expr_json": _dump_expr(clean["finance_expr"]),
@@ -206,7 +209,7 @@ class Store:
         now = datetime.now().isoformat(timespec="seconds")
         with self.lock:
             cur = self.conn.execute(
-                """UPDATE articles SET title=:title, product_type=:product_type,
+                """UPDATE articles SET title=:title, product_type=:product_type, journal_rank=:journal_rank,
                    journal_name=:journal_name, journal_url=:journal_url, status=:status,
                    goal_month=:goal_month, start_date=:start_date, submit_date=:submit_date,
                    info=:info, submission_fee=:submission_fee, bonus_amount=:bonus_amount,
@@ -282,10 +285,10 @@ class Store:
                 self.conn.execute("DELETE FROM goals")
                 for raw, c in zip(data["articles"], cleaned):
                     cur = self.conn.execute(
-                        """INSERT INTO articles (title, product_type, journal_name, journal_url, status,
+                        """INSERT INTO articles (title, product_type, journal_rank, journal_name, journal_url, status,
                            goal_month, start_date, submit_date, info, submission_fee, bonus_amount,
                            tax_amount, finance_expr, progress, journal_meta, created_at, updated_at)
-                           VALUES (:title, :product_type, :journal_name, :journal_url, :status, :goal_month,
+                           VALUES (:title, :product_type, :journal_rank, :journal_name, :journal_url, :status, :goal_month,
                            :start_date, :submit_date, :info, :submission_fee, :bonus_amount, :tax_amount,
                            :finance_expr_json, :progress_json, :journal_meta, :created, :updated)""",
                         {**c, "journal_meta": _dump_journal(c["journal"]), "finance_expr_json": _dump_expr(c["finance_expr"]),
@@ -521,6 +524,17 @@ def clean_progress(p) -> dict:
     return out
 
 
+RANK_LABELS = {"q1": "Q1", "q2": "Q2", "q3": "Q3", "q4": "Q4", "none": "Chưa xếp hạng"}
+
+
+def rank_of(data: dict) -> str:
+    """Hạng báo: q1–q4, none (chưa xếp hạng) hoặc rỗng (chưa nhập)."""
+    v = str(data.get("journal_rank", "") or "").strip().lower()
+    if v not in RANK_LABELS and v:
+        raise ValidationError("Hạng báo không hợp lệ (Q1, Q2, Q3, Q4 hoặc chưa xếp hạng).")
+    return v
+
+
 def clean_article(data: dict) -> dict:
     if not isinstance(data, dict):
         raise ValidationError("Dữ liệu không hợp lệ.")
@@ -569,6 +583,7 @@ def clean_article(data: dict) -> dict:
     return {
         "title": title,
         "product_type": text("product_type", 200),
+        "journal_rank": rank_of(data),
         "journal_name": text("journal_name", 300),
         "journal_url": url,
         "status": status,
@@ -591,7 +606,7 @@ def articles_csv(arts: list[dict]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow([
-        "ID", "Tên bài / sản phẩm", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái",
+        "ID", "Tên bài / sản phẩm", "Hạng báo", "Loại sản phẩm", "Tạp chí", "Link tạp chí", "ISSN", "Nhà xuất bản", "Trạng thái",
         "Tháng mục tiêu", "Ngày bắt đầu", "Ngày nộp", "Người tham gia", "Phí nộp (VND)",
         "Thưởng mục tiêu (VND)", "Chi nhân sự (VND)", "Thuế (VND)", "Nhận ròng (VND)", "Thông tin", "Ngày tới quyết định đầu tiên", "Ngày tới phản biện đầu tiên",
         "Ngày từ nộp tới chấp nhận", "Ngày từ chấp nhận tới đăng", "Tỉ lệ chấp nhận (%)",
@@ -600,7 +615,7 @@ def articles_csv(arts: list[dict]) -> str:
         people = "; ".join(p["name"] + (f" ({p['role']})" if p["role"] else "")
                            + (f": {p['pay']}" if p.get("pay") else "") for p in a["participants"])
         w.writerow([
-            a["id"], a["title"], a["product_type"], a["journal_name"], a["journal_url"],
+            a["id"], a["title"], RANK_LABELS.get(a.get("journal_rank", ""), ""), a["product_type"], a["journal_name"], a["journal_url"],
             ", ".join((a.get("journal") or {}).get("issn") or []), (a.get("journal") or {}).get("publisher", ""),
             labels.get(a["status"], a["status"]), a["goal_month"], a["start_date"] or "",
             a["submit_date"] or "", people, a["submission_fee"], a["bonus_amount"], personnel_cost(a),
