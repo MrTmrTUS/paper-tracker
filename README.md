@@ -2,7 +2,7 @@
 
 # Keel & Needle · Quản lý đăng bài báo (bản 2)
 
-*Evidence sets the course. Bằng chứng dẫn đường.*
+*Evidence sets the course.*
 
 App gọn nhẹ để theo dõi việc viết và nộp bài báo: mục tiêu theo tháng, ngày làm, ngày nộp, sản phẩm, thông tin, người tham gia, phí nộp và tiền thưởng mục tiêu. Dữ liệu do bạn tự nhập.
 

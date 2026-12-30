@@ -1478,7 +1478,7 @@
     if (!(await st.tryCachedKey())) return showLock("unlock");
     showView("main");
     $("#storageNote").textContent = `Dữ liệu dùng chung, đã mã hóa · ${ROLE_LABEL[myRole()] || "thành viên"}` + (isManager() ? "" : " · chỉ hiện bài được giao cho bạn");
-    $("#tagline").title = "Evidence sets the course. · " + $("#storageNote").textContent;
+    $("#tagline").title = $("#storageNote").textContent;
     try { state.members = await st.listMembers(); } catch (e) { state.members = null; }
     await reload();
     if (st.unreadable) toast(`${st.unreadable} bài không mở được bằng mật khẩu nhóm hiện tại.`, true);
@@ -2166,7 +2166,7 @@
     $("#storageNote").textContent = state.store.kind === "sqlite"
       ? `Lưu trên máy: ${info.db}`
       : "Lưu trong trình duyệt này. Nhớ bấm “Sao lưu” định kỳ.";
-    $("#tagline").title = "Evidence sets the course. · " + $("#storageNote").textContent;
+    $("#tagline").title = $("#storageNote").textContent;
     try {
       await reload();
     } catch (err) {
