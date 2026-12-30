@@ -569,11 +569,8 @@ td, th { padding-left: 9px; padding-right: 9px; }
 .chart-legend .lg-goal { background: #EADBC1; border-top: 2px solid var(--brass); }
 
 /* Bảng theo dõi rộng hơn khung chung, có cột Abstract và Ghi chú */
-.wrap > .card.list {
-  --w: min(calc(100vw - 40px), 1880px);
-  width: var(--w); max-width: none; position: relative; left: 50%; margin-left: calc(var(--w) / -2);
-}
-@media (max-width: 1400px) { .wrap > .card.list { --w: 100%; left: 0; margin-left: 0; } }
+/* Mọi khung cùng một độ rộng, đủ chỗ cho bảng theo dõi có Abstract và Ghi chú. */
+.wrap { max-width: 1800px; }
 .track-table .col-abstract { min-width: 300px; max-width: 460px; white-space: normal; }
 .track-table .col-info { min-width: 220px; max-width: 360px; white-space: normal; }
 .track-table .clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.45; white-space: pre-line; color: var(--text); }
